@@ -266,38 +266,14 @@ public partial class HandwritingPadWindow : Window
     /// <summary>设置窗口打开期间由 App 置位：此时 ShowPad 不再把自己重新顶到最上层。</summary>
     public bool SuppressTopmost { get; set; }
 
-    /// <summary>
-    /// 显示手写板。positionNearCursor=true（"显示在点击位置"开关打开）时，
-    /// 每次显示都重新定位到光标 / 点击位置附近（不抢焦点）——即"一直跟随"。
-    /// 关闭时不重新定位，保留用户手动拖动后的位置。
-    /// </summary>
-    public void ShowPad(bool positionNearCursor = true)
+    /// <summary>在鼠标位置附近显示（不抢焦点）；用户手动拖动过面板后保持其位置。</summary>
+    public void ShowPad()
     {
-        if (positionNearCursor && WindowInterop.TryGetCursorPosition(out var cx, out var cy))
+        if (!_userMoved)
         {
-            PlaceAtScreenPoint(cx, cy);
+            PositionNearCursor();
         }
 
-        if (!IsVisible)
-        {
-            Show();
-        }
-
-        KeepOnScreen();
-        if (!SuppressTopmost)
-        {
-            WindowInterop.BringToTopWithoutActivation(this);
-        }
-        _viewModel.OnPadShown();
-    }
-
-    /// <summary>
-    /// 显示在指定屏幕坐标（物理像素）附近。面板已显示时点击了另一个输入框，
-    /// 用这个方法把手写板重新定位到新点击处，实现"一直跟随点击位置"。
-    /// </summary>
-    public void ShowPadAt(int screenX, int screenY)
-    {
-        PlaceAtScreenPoint(screenX, screenY);
         if (!IsVisible)
         {
             Show();
@@ -565,8 +541,13 @@ public partial class HandwritingPadWindow : Window
         base.OnLostMouseCapture(e);
     }
 
-    private void PlaceAtScreenPoint(int cursorX, int cursorY)
+    private void PositionNearCursor()
     {
+        if (!WindowInterop.TryGetCursorPosition(out var cursorX, out var cursorY))
+        {
+            return;
+        }
+
         var workAreaPixels = WindowInterop.GetWorkingAreaPixels(cursorX, cursorY);
         var scale = WindowInterop.GetScaleFactorAt(cursorX, cursorY);
         if (scale <= 0)
