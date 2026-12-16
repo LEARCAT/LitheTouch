@@ -1,0 +1,42 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 复古打字机键帽：大圆角近圆键面 + 黄铜粗边 + 金属底座 + 米白字符。
+         键面/字色直接覆盖主题同名 DynamicResource，切换本皮肤时生效、切走后随主题恢复。
+         按下色 SkinKeyPress / 强调色 AccentBrush 由 AccentColorService 写在顶层，跟随图标配色。 -->
+    <CornerRadius x:Key="SkinKeyCorner">18</CornerRadius>
+    <Thickness x:Key="SkinKeyBorderThickness">2</Thickness>
+    <Thickness x:Key="SkinKeyShadowMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="SkinKeyFaceMargin">2,2,2,4</Thickness>
+    <SolidColorBrush x:Key="SkinKeyShadow" Color="#A88B57" />
+    <SolidColorBrush x:Key="SkinKeyPress" Color="#C9A227" />
+
+    <!-- 黑色圆键面 + 米白字符 + 黄铜描边 -->
+    <SolidColorBrush x:Key="KeyForeground" Color="#F2EAD3" />
+    <SolidColorBrush x:Key="KeyBorderBrush" Color="#B79A62" />
+    <SolidColorBrush x:Key="KeyHoverBackground" Color="#45464A" />
+    <LinearGradientBrush x:Key="KeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#3C3D40" Offset="0" />
+        <GradientStop Color="#242528" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ModifierKeyBorderBrush" Color="#9C8250" />
+    <LinearGradientBrush x:Key="ModifierKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#4A4A4D" Offset="0" />
+        <GradientStop Color="#2E2F32" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ActionKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#55544F" Offset="0" />
+        <GradientStop Color="#37362F" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 功能键：黄铜描边 + 更深键面；编辑键再深一档；回车用黄铜高亮，和普通键一眼可分。 -->
+    <SolidColorBrush x:Key="ModifierKeyForeground" Color="#F2EAD3" />
+    <SolidColorBrush x:Key="ActionKeyForeground" Color="#F2EAD3" />
+    <SolidColorBrush x:Key="ActionKeyBorderBrush" Color="#9C8250" />
+    <SolidColorBrush x:Key="EnterKeyForeground" Color="#2B2415" />
+    <SolidColorBrush x:Key="EnterKeyBorderBrush" Color="#D6B25E" />
+    <LinearGradientBrush x:Key="EnterKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E8C772" Offset="0" />
+        <GradientStop Color="#C9A227" Offset="1" />
+    </LinearGradientBrush>
+</ResourceDictionary>
