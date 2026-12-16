@@ -1,0 +1,71 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 浅色主题：取自参考图（浅灰面板 + 近白键帽 + 底深顶浅的键盘底板 + 蓝色页签下划线） -->
+    <SolidColorBrush x:Key="PanelBackground" Color="#F2F3F5" />
+    <SolidColorBrush x:Key="PanelBorder" Color="#8F9399" />
+    <SolidColorBrush x:Key="PanelForeground" Color="#262A2E" />
+    <SolidColorBrush x:Key="SubtleForeground" Color="#6B7078" />
+    <SolidColorBrush x:Key="CanvasBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="CanvasBorder" Color="#DDE1E6" />
+    <SolidColorBrush x:Key="InkBrush" Color="#1A1D21" />
+    <SolidColorBrush x:Key="CandidateBarBackground" Color="#E9EBEE" />
+    <SolidColorBrush x:Key="CandidateBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="CandidateHoverBackground" Color="#F4F8FF" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#2F6FED" />
+    <SolidColorBrush x:Key="ToolButtonBackground" Color="#E6E8EB" />
+    <SolidColorBrush x:Key="ToolButtonHoverBackground" Color="#DDE0E4" />
+
+    <!-- 键帽 -->
+    <SolidColorBrush x:Key="KeyForeground" Color="#33373C" />
+    <SolidColorBrush x:Key="KeyBorderBrush" Color="#B4B7BC" />
+    <SolidColorBrush x:Key="KeyHoverBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="KeyShadowBrush" Color="#CACDD1" />
+    <LinearGradientBrush x:Key="KeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FCFCFD" Offset="0" />
+        <GradientStop Color="#F1F1F3" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ModifierKeyBorderBrush" Color="#AEB2B8" />
+    <LinearGradientBrush x:Key="ModifierKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#EFEFF1" Offset="0" />
+        <GradientStop Color="#E4E5E8" Offset="1" />
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="ActionKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E9EAEC" Offset="0" />
+        <GradientStop Color="#DEDFE3" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 扩展画刷：回车键独立配色 + 功能键/编辑键独立字色。
+         默认值与上面的通用资源完全一致，保证既有按键皮肤外观不变；
+         彩色功能键皮肤（如浅色立体彩键）在自身字典里覆盖这些 key 即可。 -->
+    <SolidColorBrush x:Key="ModifierKeyForeground" Color="#33373C" />
+    <SolidColorBrush x:Key="ActionKeyForeground" Color="#33373C" />
+    <SolidColorBrush x:Key="ActionKeyBorderBrush" Color="#AEB2B8" />
+    <SolidColorBrush x:Key="EnterKeyForeground" Color="#33373C" />
+    <SolidColorBrush x:Key="EnterKeyBorderBrush" Color="#AEB2B8" />
+    <LinearGradientBrush x:Key="EnterKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E9EAEC" Offset="0" />
+        <GradientStop Color="#DEDFE3" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 键盘底板：参考图是顶浅底深的中性灰渐变 -->
+    <SolidColorBrush x:Key="KeyboardBackdropBorderBrush" Color="#A9ACB1" />
+    <LinearGradientBrush x:Key="KeyboardBackdropBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F1F2F3" Offset="0" />
+        <GradientStop Color="#C3C6CA" Offset="1" />
+    </LinearGradientBrush>
+
+    <!-- 设置窗口专用输入控件画刷：只随明暗主题变化，绝不被按键皮肤字典覆盖。
+         这样切换“复古打字机 / 深空灰”等深色键帽时，设置里的下拉框仍保持浅色可读。 -->
+    <SolidColorBrush x:Key="SettingInputBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SettingInputForeground" Color="#262A2E" />
+    <SolidColorBrush x:Key="SettingInputBorder" Color="#C7CBD1" />
+    <SolidColorBrush x:Key="SettingHoverBackground" Color="#F3F6FC" />
+    <SolidColorBrush x:Key="SettingButtonBackground" Color="#E9EBEF" />
+    <SolidColorBrush x:Key="SettingButtonForeground" Color="#262A2E" />
+
+    <!-- 顶部模式页签 -->
+    <SolidColorBrush x:Key="TabActiveBackground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="TabActiveForeground" Color="#1F2328" />
+
+</ResourceDictionary>
