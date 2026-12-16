@@ -3,11 +3,13 @@ using System.Text.Json;
 namespace HandwritingIme.Core.Services;
 
 /// <summary>远端 Release 中的安装包信息。Version 为去掉 v 前缀的纯三段版本号。</summary>
+/// <param name="HasAsset">Release 是否附带真实安装包附件；仅探测到版本、无附件时为 false。</param>
 public sealed record UpdateRelease(
     string Version,
     string? InstallerUrl,
     string? ChecksumUrl,
-    string Notes);
+    string Notes,
+    bool HasAsset = true);
 
 public enum UpdateCheckStatus
 {
@@ -60,7 +62,7 @@ public static class UpdateCatalog
         var numbers = new int[3];
         for (var i = 0; i < 3; i++)
         {
-            var digits = new string(parts[i].TakeWhile(NmCompat.IsAsciiDigit).ToArray());
+            var digits = new string(parts[i].TakeWhile(char.IsAsciiDigit).ToArray());
             if (!int.TryParse(digits, out numbers[i]))
             {
                 return null;
@@ -77,7 +79,10 @@ public static class UpdateCatalog
         return a is not null && b is not null && a > b;
     }
 
-    /// <summary>两端 Release 取较高版本；平手优先 Gitee，缺附件时用另一侧补齐。</summary>
+    /// <summary>
+    /// 两端 Release 取较高版本；版本相同时优先带真实安装包附件的一端，
+    /// 避免 Gitee 仅有版本探测（无附件）却盖住 GitHub 上真正可下载的包。
+    /// </summary>
     public static UpdateRelease? PickRelease(UpdateRelease? gitee, UpdateRelease? github)
     {
         if (gitee is null || github is null)
@@ -87,20 +92,41 @@ public static class UpdateCatalog
 
         var gv = ParseVersion(gitee.Version) ?? new Version(0, 0, 0);
         var hv = ParseVersion(github.Version) ?? new Version(0, 0, 0);
-        if (gv >= hv)
+
+        UpdateRelease primary;
+        UpdateRelease fallback;
+        if (gv > hv)
         {
-            return new UpdateRelease(
-                gitee.Version,
-                gitee.InstallerUrl ?? github.InstallerUrl,
-                gitee.ChecksumUrl ?? github.ChecksumUrl,
-                string.IsNullOrWhiteSpace(gitee.Notes) ? github.Notes : gitee.Notes);
+            primary = gitee; fallback = github;
+        }
+        else if (hv > gv)
+        {
+            primary = github; fallback = gitee;
+        }
+        else if (!gitee.HasAsset && github.HasAsset)
+        {
+            primary = github; fallback = gitee;
+        }
+        else
+        {
+            primary = gitee; fallback = github;
         }
 
-        return github;
+        if (primary.InstallerUrl is null && fallback.InstallerUrl is not null)
+        {
+            return new UpdateRelease(
+                primary.Version,
+                fallback.InstallerUrl,
+                primary.ChecksumUrl ?? fallback.ChecksumUrl,
+                string.IsNullOrWhiteSpace(primary.Notes) ? fallback.Notes : primary.Notes,
+                primary.HasAsset || fallback.HasAsset);
+        }
+        return primary;
     }
 
     /// <summary>从 Gitee / GitHub 的 releases/latest JSON 解析安装包与更新说明。</summary>
-    public static UpdateRelease? ParseReleaseResponse(string? json)
+    /// <param name="gitee">来源端：影响无附件时标准下载地址的兜底仓库。</param>
+    public static UpdateRelease? ParseReleaseResponse(string? json, bool gitee = true)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -163,9 +189,10 @@ public static class UpdateCatalog
                 }
             }
 
-            installerUrl ??= StandardInstallerUrl(version, gitee: true);
-            checksumUrl ??= StandardChecksumUrl(version, gitee: true);
-            return new UpdateRelease(version, installerUrl, checksumUrl, notes);
+            var hasAsset = installerUrl is not null;
+            installerUrl ??= StandardInstallerUrl(version, gitee);
+            checksumUrl ??= StandardChecksumUrl(version, gitee);
+            return new UpdateRelease(version, installerUrl, checksumUrl, notes, hasAsset);
         }
         catch (JsonException)
         {
@@ -218,7 +245,7 @@ public static class UpdateCatalog
             .Where(line => line.Length > 0)
             .ToArray();
 
-        var brief = lines.FirstOrDefault(line => line.StartsWith("-") || line.StartsWith("*"))
+        var brief = lines.FirstOrDefault(line => line.StartsWith('-') || line.StartsWith('*'))
                     ?? lines.FirstOrDefault(line => !line.Contains("LitheTouch", StringComparison.OrdinalIgnoreCase))
                     ?? string.Empty;
 
