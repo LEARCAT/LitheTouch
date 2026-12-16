@@ -41,7 +41,6 @@ public partial class FloatingBallWindow : Window
     private BallDockEdge _edge = BallDockEdge.None;
     private bool _locked;
     private FloatingBallShape _shape = FloatingBallShape.Round;
-    private FloatingBallIcon _icon = FloatingBallIcon.Pen;
 
     public FloatingBallWindow()
     {
@@ -56,9 +55,6 @@ public partial class FloatingBallWindow : Window
     public event EventHandler? SettingsRequested;
 
     public event EventHandler? HideBallRequested;
-
-    /// <summary>右键菜单"退出"：完整退出程序（与托盘退出一致）。</summary>
-    public event EventHandler? ExitRequested;
 
     /// <summary>拖动结束并吸边后触发，携带最终位置。</summary>
     public event EventHandler<FloatingBallMovedEventArgs>? Moved;
@@ -121,19 +117,12 @@ public partial class FloatingBallWindow : Window
     public void SetIconTone(IconTone tone)
     {
         _lastTone = tone;
-        SetIcon(tone, _shape, _icon);
+        SetIcon(tone, _shape);
     }
 
-    /// <summary>切换悬浮球图案（手写笔 / 鼠标），配色沿用当前 tone。</summary>
-    public void SetIcon(FloatingBallIcon icon)
+    private void SetIcon(IconTone tone, FloatingBallShape shape)
     {
-        _icon = icon;
-        SetIcon(_lastTone, _shape, icon);
-    }
-
-    private void SetIcon(IconTone tone, FloatingBallShape shape, FloatingBallIcon icon)
-    {
-        var image = IconThemeService.TryCreateFloatingImage(tone, shape, icon);
+        var image = IconThemeService.TryCreateFloatingImage(tone, shape);
         if (image is null)
         {
             BallImage.Source = null;
@@ -145,17 +134,12 @@ public partial class FloatingBallWindow : Window
         BallFallback.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>应用悬浮球外观：锁定拖动、透明度、缩放、外形与图案（与托盘无关）。</summary>
-    public void ApplyAppearance(bool locked, double opacity, double scale, FloatingBallShape shape,
-        FloatingBallIcon? icon = null)
+    /// <summary>应用悬浮球外观：锁定拖动、透明度、缩放与外形（与托盘无关）。</summary>
+    public void ApplyAppearance(bool locked, double opacity, double scale, FloatingBallShape shape)
     {
         _locked = locked;
-        var shapeChanged = _shape != shape || (icon is not null && _icon != icon.Value);
+        var shapeChanged = _shape != shape;
         _shape = shape;
-        if (icon is not null)
-        {
-            _icon = icon.Value;
-        }
         var size = Math.Round(BallSize * NmCompat.Clamp(scale, 0.7, 1.5), 1);
         Width = size;
         Height = size;
@@ -174,7 +158,7 @@ public partial class FloatingBallWindow : Window
         if (shapeChanged && IsInitialized)
         {
             var tone = _lastTone;
-            SetIcon(tone, shape, _icon);
+            SetIcon(tone, shape);
         }
     }
 
@@ -281,15 +265,11 @@ public partial class FloatingBallWindow : Window
         var hideItem = new MenuItem { Header = "隐藏悬浮球(_H)" };
         hideItem.Click += (_, _) => HideBallRequested?.Invoke(this, EventArgs.Empty);
 
-        var exitItem = new MenuItem { Header = "退出轻格手写(_X)" };
-        exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
-
         menu.Items.Add(openItem);
         menu.Items.Add(modeItem);
         menu.Items.Add(settingsItem);
         menu.Items.Add(new Separator());
         menu.Items.Add(hideItem);
-        menu.Items.Add(exitItem);
 
         menu.IsOpen = true;
     }
