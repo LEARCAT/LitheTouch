@@ -1,0 +1,55 @@
+<Window x:Class="HandwritingIme.App.Views.FloatingBallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:HandwritingIme.App.Controls"
+        Title="轻格手写悬浮球"
+        Width="56"
+        Height="56"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        Focusable="False"
+        UseLayoutRounding="True">
+
+    <Grid x:Name="BallRoot"
+          Width="56"
+          Height="56"
+          Background="Transparent"
+          MouseLeftButtonDown="OnBallMouseDown"
+          MouseMove="OnBallMouseMove"
+          MouseLeftButtonUp="OnBallMouseUp"
+          MouseRightButtonUp="OnBallRightButtonUp"
+          ToolTip="单击打开手写板 · 拖动移动 · 右键更多">
+
+        <Border x:Name="BallBorder"
+                Width="56"
+                Height="56"
+                CornerRadius="28"
+                Opacity="1">
+            <!-- 键盘图标：四套配色的圆形底 PNG，由 IconThemeService 按 tone 提供；
+                 图标自带圆底，故外层不再画渐变背景。Image 失败时回退到“手”字。 -->
+            <Grid>
+                <Image x:Name="BallImage"
+                       Width="56"
+                       Height="56"
+                       Stretch="Uniform"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       IsHitTestVisible="False" />
+                <TextBlock x:Name="BallFallback"
+                           Text="手"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="White"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Visibility="Collapsed" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
