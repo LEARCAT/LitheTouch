@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    双系统共用同一份源码（工程放在 Linux/Windows 都能访问的 NTFS 分区上）。
+
+    宿主机不同，obj/bin 里的中间产物互不兼容（NuGet 资产文件、XAML 生成的 .g.cs、
+    RID 相关输出、文件锁等），放在工程目录里会互相覆盖，导致莫名其妙的构建错误。
+    这里按 $(OS) 把中间目录与输出目录分到 artifacts/win 与 artifacts/linux，
+    两个系统各用各的，互不可见；artifacts/ 已在 .gitignore 中忽略。
+
+    路径统一使用正斜杠：Windows 与 Unix 上的 MSBuild 都能正确解析。
+  -->
+
+  <PropertyGroup>
+    <_HostArtifactsDir Condition="'$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory)artifacts/win/</_HostArtifactsDir>
+    <_HostArtifactsDir Condition="'$(_HostArtifactsDir)' == ''">$(MSBuildThisFileDirectory)artifacts/linux/</_HostArtifactsDir>
+
+    <!-- 带上工程名，避免三个工程共用同一个 bin/obj 目录时产物互相覆盖。 -->
+    <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">$(_HostArtifactsDir)obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">$(_HostArtifactsDir)bin/$(MSBuildProjectName)/</BaseOutputPath>
+
+  </PropertyGroup>
+
+</Project>
