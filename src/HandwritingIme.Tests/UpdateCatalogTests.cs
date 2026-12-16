@@ -63,7 +63,7 @@ public class UpdateCatalogTests
 
         Assert.NotNull(release);
         Assert.Equal(
-            "https://gitee.com/learcat/lithetouch/releases/download/v0.1.3/LitheTouchSetup-0.1.3.exe",
+            "https://gitee.com/learcat/LitheTouch/releases/download/v0.1.3/LitheTouchSetup-0.1.3.exe",
             release!.InstallerUrl);
         Assert.EndsWith(".sha256", release.ChecksumUrl);
     }
