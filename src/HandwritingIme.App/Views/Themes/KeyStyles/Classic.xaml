@@ -1,0 +1,32 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 经典实体键帽：小圆角 + 1px 描边 + 底部投影带（原参考图观感）。
+         资源名统一以 Skin 开头，避免与明暗主题字典里的同名画刷冲突。 -->
+    <CornerRadius x:Key="SkinKeyCorner">4</CornerRadius>
+    <Thickness x:Key="SkinKeyBorderThickness">1</Thickness>
+    <Thickness x:Key="SkinKeyShadowMargin">0,1.5,0,0</Thickness>
+    <Thickness x:Key="SkinKeyFaceMargin">0,0,0,1.5</Thickness>
+    <SolidColorBrush x:Key="SkinKeyShadow" Color="#CACDD1" />
+    <SolidColorBrush x:Key="SkinKeyPress" Color="#2F6FED" />
+
+    <!-- 功能键与普通键明显分层：功能键灰一档，编辑键再深一档，回车用主题强调色。 -->
+    <SolidColorBrush x:Key="ModifierKeyForeground" Color="#2C3034" />
+    <SolidColorBrush x:Key="ModifierKeyBorderBrush" Color="#9DA4AE" />
+    <LinearGradientBrush x:Key="ModifierKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#E4E8ED" Offset="0" />
+        <GradientStop Color="#D2D8E0" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ActionKeyForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ActionKeyBorderBrush" Color="#8C96A4" />
+    <LinearGradientBrush x:Key="ActionKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#8C98A8" Offset="0" />
+        <GradientStop Color="#768397" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="EnterKeyForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="EnterKeyBorderBrush" Color="#3F74C8" />
+    <LinearGradientBrush x:Key="EnterKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#5A8FE0" Offset="0" />
+        <GradientStop Color="#3F71C8" Offset="1" />
+    </LinearGradientBrush>
+</ResourceDictionary>
