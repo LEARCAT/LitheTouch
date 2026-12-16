@@ -1,9 +1,5 @@
 # 轻格手写 LitheTouch（Windows 悬浮手写 / 输入法）
 
-- 当前版本：**0.1.00**
-- 适用环境：Windows 7 SP1 / 8 / 10 / 11（需 .NET Framework 4.8）
-- 许可证：[MIT](LICENSE)
-
 > 产品名：中文「轻格手写」 / 英文「LitheTouch」。下文历史发布记录中出现的 `HandwritingIme.exe` 为旧名，
 > 新构建产物名为 `LitheTouch.exe`，内部 C# 命名空间 / 程序集名保留 `HandwritingIme` 以兼容既有代码。
 
@@ -11,15 +7,33 @@
 支持 **手写 / 拼音 / 笔画 / 英文** 四种模式，并新增**语音输入**；所有输入方式共用一条候选条和
 同一条上屏管线（`TextCommitService`），把文字直接注入到**呼出输入板之前**的那个焦点窗口。
 
-- 技术栈：C# / .NET Framework 4.8 / WPF（`net48`）+ Tablet PC 手写识别（`Microsoft.Ink`）
-- 目标系统：Windows 7 SP1 / Windows 8 / Windows 10 / Windows 11（需 .NET Framework 4.8）
+- 技术栈：C# / .NET 8 / WPF（`net8.0-windows10.0.19041.0`）+ Windows Ink（`Windows.UI.Input.Inking`）
+- 目标系统：Windows 10 1809 及以上 / Windows 11
 - 拼音引擎：纯 C# Trie + DP 最大概率音节切分，带全拼 / 简拼 / 前缀 / 模糊音 / 用户词频
 - 笔画引擎：五笔画（横竖撇点折）+ 通配，单字与词组编码
-- 识别后端：**双引擎**——优先系统 Tablet PC 识别器，失败 / 无候选时回退 PaddleOCR（外置本地服务，rec-only 手写识别，离线运行）；接口可插拔，另预留 ONNX 占位实现
+- 识别后端：**双引擎**——优先系统自带 Windows Ink，失败 / 无候选时回退 PaddleOCR（外置本地服务，rec-only 手写识别，离线运行）；接口可插拔，另预留 ONNX 占位实现
 - 语音输入：麦克风按钮 → WASAPI 16 kHz / 单声道采集 → SAPI 或 Whisper 本地识别 → 同一条上屏管线；音频只在本地处理
 - 第三方依赖：`CommunityToolkit.Mvvm`、`H.NotifyIcon.Wpf`、`NAudio`、`System.Speech`、`Whisper.net`，全部 MIT，无任何需要商业授权的库
 - 词库许可：jieba / pinyin-data / phrase-pinyin-data / chinese-xinhua / cnchar-order，全部 MIT，
   详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+
+---
+
+## 界面预览
+
+| 手写模式 | 拼音 26 键 | 拼音 9 键 | 设置窗口 |
+| --- | --- | --- | --- |
+| ![手写模式](preview/手写模式.png) | ![拼音 26 键](preview/拼音-26键.png) | ![拼音 9 键](preview/拼音-9键.png) | ![设置窗口](preview/设置窗口.png) |
+
+主题配色（浅色 / 淡紫 / 青色 / 深色 / 米色，设置里实时切换）：
+
+| 浅色 | 淡紫 | 青色 |
+| --- | --- | --- |
+| ![浅色主题](preview/主题-浅色.png) | ![淡紫主题](preview/主题-淡紫.png) | ![青色主题](preview/主题-青色.png) |
+
+| 深色 | 米色 |
+| --- | --- |
+| ![深色主题](preview/主题-深色.png) | ![米色主题](preview/主题-米色.png) |
 
 ---
 
@@ -29,7 +43,6 @@
   默认不启用授权解锁、不写入激活文件、不携带任何验签密钥。
 - **官方授权版**由私有覆盖提供：`HandwritingIme.Licensing`、`LicenseService`、`LicensingTests`、
   测试私钥与 `tools/LicenseGenerator` 授权码生成器均不在公开仓库中。
-- 官方授权码分两种：**年费版**（自激活码生成日起一年有效，到期当天仍可用）与 **终身版**（永久有效）；旧版购买/赠送码自动按终身版兼容，不会失效。
 - 构建命令：
   - 社区版：`powershell -ExecutionPolicy Bypass -File .\build.ps1`
   - 官方版（需私有覆盖）：`powershell -ExecutionPolicy Bypass -File .\build.ps1 -OfficialBuild`
@@ -94,7 +107,7 @@ handwriting-ime/
 ├─ docs/
 │  └─ ACCEPTANCE-CHECKLIST.md       Windows 实机验收清单（必须逐项过）
 └─ src/
-   ├─ HandwritingIme.Core/          纯逻辑库（net48）
+   ├─ HandwritingIme.Core/          纯逻辑库（net8.0，可在 Linux/macOS 上编译与测试）
    │  ├─ Data/                      运行期数据（详情见“词库许可”）
    │  │  ├─ pinyin/                  lexicon.txt.gz / syllables.txt / chars.txt
    │  │  ├─ stroke/                  codes.txt / entries.txt.gz
@@ -143,7 +156,7 @@ handwriting-ime/
    │     ├─ FloatingBallPlacement.cs 悬浮球越界夹取 / 吸边 / 恢复位置（纯逻辑）
    │     ├─ RecognitionThrottle.cs  防抖 + 取消代号（纯逻辑）
    │     └─ RecognitionStrokeSync.cs 增量笔迹容器同步判定（纯逻辑）
-   ├─ HandwritingIme.App/           WPF 应用（net48）
+   ├─ HandwritingIme.App/           WPF 应用（net8.0-windows10.0.19041.0）
    │  ├─ App.xaml / App.xaml.cs     组装与生命周期（单实例 Mutex、托盘、热键、钩子、悬浮球、后台加载词库）
    │  ├─ Assets/app.ico             多尺寸托盘图标（EmbeddedResource，运行时 IconBitmapDecoder 选帧）
    │  ├─ Views/
@@ -178,7 +191,7 @@ handwriting-ime/
    │  │  └─ ThemeService.cs         主题切换
    │  ├─ Interop/                   NativeMethods / WindowInterop / InputSender（全部 P/Invoke）
    │  └─ app.manifest               PerMonitorV2 DPI、asInvoker
-   └─ HandwritingIme.Tests/         xUnit 测试（net48，引用 Core）
+   └─ HandwritingIme.Tests/         xUnit 测试（net8.0，引用 Core）
 ```
 
 设计原则：**平台相关代码（P/Invoke、WinRT、托盘）只出现在 `Interop/`、`Recognizers/`、`Services/`**，
@@ -190,17 +203,17 @@ handwriting-ime/
 
 **开发/构建**
 
-- .NET SDK 8.0 或更高版本（仅用于编译 net48 目标；需 Windows 构建机）
-- net48 + WPF 必须在 Windows 上构建；Linux 交叉编译不再支持
+- .NET 8 SDK（8.0.4xx 已验证）
+- Windows 上构建需要 Windows 10/11；Linux 上可交叉编译（见第 5 节，已验证）
 - PowerShell 5.1+（`build.ps1`）
 
 **运行**
 
-- Windows 7 SP1 及以上（x86 / x64；AnyCPU 程序集）
+- Windows 10 1809+ / Windows 11（x64 或 arm64）
 - 中文手写识别可选功能（否则只能提示，无法识别，详见第 4 节）
 - 语音输入需要一个可用的麦克风，并允许桌面应用访问麦克风（见 4.2）
 - 使用 Whisper 后端时还需要一个 ggml 模型文件（约 75 MiB ~ 3.1 GiB，见 4.2）
-- 必须预装 .NET Framework 4.8（安装包会检测，未安装时给出下载地址）
+- 自包含发布版无需安装 .NET；framework-dependent 版需 .NET 8 Desktop Runtime
 
 ---
 
@@ -309,8 +322,8 @@ Whisper 是**非流式**的：录音过程中只有 SAPI 后端能实时出字�
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-脚本依次执行：检查 .NET SDK → `dotnet restore` → `dotnet test` → `dotnet publish`（net48 多文件目录），
-产物在 `artifacts\publish\LitheTouch.exe`，TSF 组件在 `artifacts\publish\tsf\`（中间产物在 `artifacts\win\`）。
+脚本依次执行：检查 .NET 8 SDK → `dotnet restore` → `dotnet test` → `dotnet publish`（自包含单文件），
+产物在 `artifacts\publish\HandwritingIme.exe`（中间产物与被引用的输出在 `artifacts\win\`，见 5.3）。
 
 可用参数：
 
@@ -318,11 +331,11 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 # 跳过测试
 .\build.ps1 -SkipTests
 
-# 构建官方授权版（需私有授权工程）
-.\build.ps1 -OfficialBuild
+# 生成体积更小的版本（目标机需 .NET 8 Desktop Runtime）
+.\build.ps1 -FrameworkDependent
 
-# 指定配置
-.\build.ps1 -Configuration Debug
+# 指定架构与配置
+.\build.ps1 -Runtime win-arm64 -Configuration Debug
 ```
 
 手动构建等价命令：
@@ -330,15 +343,23 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```powershell
 dotnet restore HandwritingIme.sln
 dotnet test src\HandwritingIme.Tests\HandwritingIme.Tests.csproj -c Release
-dotnet publish src\HandwritingIme.App\HandwritingIme.App.csproj -c Release -o artifacts\publish
-dotnet publish src\HandwritingIme.Tsf\HandwritingIme.Tsf.csproj -c Release -o artifacts\publish\tsf
-dotnet publish src\HandwritingIme.Tsf.Register\HandwritingIme.Tsf.Register.csproj -c Release -o artifacts\publish\tsf
+dotnet publish src\HandwritingIme.App\HandwritingIme.App.csproj -c Release -r win-x64 `
+  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts\publish
 ```
 
-### 5.2 Linux 交叉编译（已停止支持）
+### 5.2 Linux 交叉编译
 
-迁移到 .NET Framework 4.8 后，WPF 工程依赖 Windows 桌面引用程序集与 `Microsoft.Ink.dll`，
-无法再在 Linux 上交叉编译。请在 Windows 构建机上执行 `build.ps1`。
+`HandwritingIme.App.csproj` 里已设置 `<EnableWindowsTargeting>true</EnableWindowsTargeting>`，
+Linux 上可以直接编译 WPF 与 WinRT 投影（XAML 编译、CsWinRT 引用均可工作）：
+
+```bash
+export DOTNET_ROOT=$HOME/dotnet PATH=$HOME/dotnet:$PATH
+cd handwriting-ime
+dotnet build HandwritingIme.sln -c Release
+dotnet test src/HandwritingIme.Tests/HandwritingIme.Tests.csproj -c Release
+dotnet publish src/HandwritingIme.App/HandwritingIme.App.csproj -c Release -r win-x64 \
+  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/publish
+```
 
 ### 5.3 双系统共用源码
 
@@ -775,8 +796,8 @@ cat HandwritingIme.exe.part* > HandwritingIme.exe
 copy /b HandwritingIme.exe.part* HandwritingIme.exe
 ```
 
-目标机需要安装 [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48)；
-安装包会在检测失败时给出下载地址。
+框架依赖版需要目标机安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；
+启动时若提示缺少运行时会给出下载地址。
 
 识别提速的 Core 层实测（模拟 12 笔 × 200 点，200 次识别取平均，Debian 13 / .NET 8）：
 
@@ -786,16 +807,19 @@ copy /b HandwritingIme.exe.part* HandwritingIme.exe
 | 新：增量追加最后一笔 | 0.017 ms | 约 **4.9×** 提速 |
 | 采样点数量 | 2400 → 1752（-27%） | 抽稀阈值 0.7 → 1.5 DIP |
 
-> ⚠️ 上表只统计纯托管部分。真正的大头是 Tablet PC 的
-> `RecognizerContext.Recognize`（COM 调用），只能在 Windows 上测；开启设置里的
-> 「记录识别耗时」后，`error.log` 会给出实机 `[recognize] … elapsed=…ms`。
-> `Ink` / `RecognizerContext` 是 STA COM 对象，识别全程留在 UI 线程，不跨 await 边界。
+> ⚠️ 上表只统计了可在 Linux 上复现的纯托管部分。真正的大头是 WinRT
+> `InkStrokeBuilder.CreateStrokeFromInkPoints` + `InkRecognizerContainer.RecognizeAsync`，
+> 只能在 Windows 上测；开启设置里的「记录识别耗时」后，`error.log` 会给出实机
+> `[recognize] … elapsed=…ms`，请按验收清单对比优化前后的数值。
+> 另外 WinRT 对象绑定创建它的线程，所以没有用 `Task.Run` 强搬识别（会 `RPC_E_WRONG_THREAD`），
+> 而是把 UI 线程上的同步工作降到最低：容器增量、builder 复用、识别本身异步。
 
 本机产物位置（`Directory.Build.props` 分流后）：中间目录 `artifacts/linux/obj/<工程名>/`，
 程序集 `artifacts/linux/bin/<工程名>/Release/…`；Windows 上对应 `artifacts\win\…`。
 
-说明：net48 构建通过 NuGet 包 `Microsoft.NETFramework.ReferenceAssemblies.net48` 提供引用程序集；
-Tablet PC PIA 取自系统 GAC 的 `Microsoft.Ink.dll` 并随程序一起发布。
+说明：Linux 上能编译 WPF 是因为 `<EnableWindowsTargeting>true</EnableWindowsTargeting>` 会拉取
+Windows 桌面引用包与 `Microsoft.Windows.SDK.NET.Ref` 投影；NAudio、System.Speech、Whisper.net
+在 `net8.0-windows10.0.19041.0` 下均可正常还原与交叉编译，以上三项已在构建机上实际执行通过。
 
 **未经实机验证**：所有 Windows 运行时行为（窗口焦点保持、热键注册、低级键盘钩子、SendInput 注入、
 Windows Ink 识别、托盘图标、高 DPI 表现、麦克风采集与语音识别）都必须在 Windows 10/11 上按
@@ -882,23 +906,15 @@ Windows Ink 识别、托盘图标、高 DPI 表现、麦克风采集与语音识
 
 ![拼音 26 键（560 宽）](preview/拼音-26键.png)
 
-![拼音 26 键（800 宽，键宽键高自适应放大）](preview/拼音-26键-800宽.png)
 
-![拼音 9 键（800 宽，五列分区）](preview/拼音-9键-800宽.png)
 
 ![拼音 9 键](preview/拼音-9键.png)
 
-![五笔画键盘（标点补满）](preview/笔画键盘.png)
 
-![数字键盘](preview/数字键盘.png)
 
-![标点面板](preview/标点面板.png)
 
-![小尺寸档（40 DIP）](preview/小尺寸键盘.png)
 
-![大尺寸档（54 DIP）](preview/大尺寸键盘.png)
 
-![英文键盘](preview/英文键盘.png)
 
 ![设置窗口（左侧分组导航 + 每项一行 + 底部操作条）](preview/设置窗口.png)
 
@@ -951,7 +967,6 @@ Windows Ink 识别、托盘图标、高 DPI 表现、麦克风采集与语音识
 
 ## 13. 悬浮球
 
-![悬浮球](preview/悬浮示意.png)
 
 - **外观**：56×56 圆形、渐变蓝底 + 白色「手」字、`Opacity=0.92`、置顶、不显示在任务栏。
 - **交互**：按住拖动（位移 < 4 DIP 视为单击）；单击打开 / 收起手写板；
@@ -995,7 +1010,6 @@ Windows Ink 识别、托盘图标、高 DPI 表现、麦克风采集与语音识
 
 ## 15. 托盘图标
 
-![托盘图标](preview/托盘图标.png)
 
 - **根因**：之前把 `DrawingImage`（矢量）直接赋给 H.NotifyIcon 的 `IconSource`。
   该库只接受 `BitmapSource`，运行时会抛
@@ -1010,7 +1024,6 @@ Windows Ink 识别、托盘图标、高 DPI 表现、麦克风采集与语音识
 
 ## 16. 圆角溢出修复
 
-![圆角对照](preview/圆角对照.png)
 
 - **根因**：`Border.CornerRadius` 只影响自身的背景 / 边框绘制，不会裁剪子元素；
   WPF 的 `ClipToBounds` 又只做矩形裁剪。内部的直角子元素（白色 `ScrollViewer` /
