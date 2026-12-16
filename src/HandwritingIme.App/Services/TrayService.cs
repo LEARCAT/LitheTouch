@@ -31,9 +31,7 @@ public sealed class TrayService : IDisposable
         _toggleItem = new MenuItem { Header = "显示输入板(_H)" };
         _toggleItem.Click += (_, _) => TogglePadRequested?.Invoke(this, EventArgs.Empty);
 
-        // 纯动作项：文字直接表达"点击后要执行的动作"（隐藏/显示悬浮球）。
-        // 不再用 IsCheckable——勾选框与"隐藏悬浮球"这类动词文字语义相反（打勾却表示当前显示），容易读反。
-        _ballItem = new MenuItem { Header = "隐藏悬浮球(_B)" };
+        _ballItem = new MenuItem { Header = "显示悬浮球(_B)", IsCheckable = true, IsChecked = true };
         _ballItem.Click += (_, _) => ToggleBallRequested?.Invoke(this, EventArgs.Empty);
 
         var settingsItem = new MenuItem { Header = "设置(_S)..." };
@@ -120,7 +118,7 @@ public sealed class TrayService : IDisposable
 
     public void SetBallVisible(bool visible)
     {
-        // 只切文字，不做勾选态：当前显示 -> 提供"隐藏"动作；已隐藏 -> 提供"显示"动作。
+        _ballItem.IsChecked = visible;
         _ballItem.Header = visible ? "隐藏悬浮球(_B)" : "显示悬浮球(_B)";
     }
 
