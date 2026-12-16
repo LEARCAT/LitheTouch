@@ -1,0 +1,676 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using HandwritingIme.App.Interop;
+using HandwritingIme.App.ViewModels;
+using HandwritingIme.Core.Models;
+using HandwritingIme.Core.Services;
+
+namespace HandwritingIme.App.Views;
+
+/// <summary>
+/// 悬浮手写板窗口。
+/// 关键点：WS_EX_NOACTIVATE + ShowActivated=False + WM_MOUSEACTIVATE 返回 MA_NOACTIVATE，
+/// 保证显示/点击时都不会抢走前台窗口的焦点，从而"上屏目标"仍然是呼出前的那个窗口。
+/// </summary>
+public partial class HandwritingPadWindow : Window
+{
+    private readonly PadViewModel _viewModel;
+    private HwndSource? _source;
+    private bool _allowClose;
+
+    // 自由拖拽：模式条 / 工具栏空白处按住即可移动面板。
+    private bool _dragging;
+    private bool _dragMoved;
+    private bool _userMoved;
+    private int _dragStartCursorX;
+    private int _dragStartCursorY;
+    private int _lastCursorX;
+    private int _lastCursorY;
+
+    // 符号分类栏：鼠标按住左右拖动横向滑动（触摸由 PanningMode 处理，滚轮另有处理）。
+    private bool _categoryDragging;
+    private bool _categoryDragMoved;
+    private double _categoryDragStartX;
+    private double _categoryDragLastX;
+    private double _categoryDragStartOffset;
+    private int? _categoryClickIndex;
+
+    public HandwritingPadWindow(PadViewModel viewModel)
+    {
+        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+
+        InitializeComponent();
+        DataContext = viewModel;
+        VirtualKeyboardPanel.ViewModel = viewModel;
+
+        SourceInitialized += OnSourceInitialized;
+        InkSurface.StrokeCollected += OnStrokeCollected;
+        _viewModel.HideRequested += (_, _) => HidePad();
+
+        // WPF 对 ShowActivated=False 的无边框透明窗口，Width / Height 的 OneWay 绑定在
+        // 窗口显示后偶发不刷新（模式切换后仍停在旧高度，右下角改尺寸后宽度也不跟随）。
+        // 这里订阅明确的尺寸变化事件，布局一变就同步窗口宽高，兜底保证贴合内容。
+        _viewModel.HeightChanged += h =>
+        {
+            Width = _viewModel.PadWidth;
+            if (h > 0)
+            {
+                Height = h;
+            }
+        };
+
+        // 模式切换会改变窗口高度：尺寸变化后立即把窗口拉回当前显示器的工作区，
+        // 避免“切到键盘更矮的模式后下缘悬空在屏幕外”。
+        SizeChanged += (_, _) => KeepOnScreen();
+
+        // 符号分类切换时把选中的分类滚到可见区域（分类多、需要横向滑动时尤其重要）。
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        Loaded += (_, _) => ScrollSelectedSymbolCategoryIntoView();
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PadViewModel.SymbolPageIndex))
+        {
+            ScrollSelectedSymbolCategoryIntoView();
+        }
+        else if (e.PropertyName == nameof(PadViewModel.IsSymbolsFace))
+        {
+            // 切进/切出符号面板后布局才定，稍后再算箭头可用态。
+            Dispatcher.BeginInvoke(new Action(UpdateSymbolCategoryArrows));
+        }
+    }
+
+    /// <summary>把当前选中的符号分类滚动到横向可见区域。</summary>
+    private void ScrollSelectedSymbolCategoryIntoView()
+    {
+        var index = _viewModel.SymbolPageIndex;
+        var container = SymbolCategoryItems.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
+        container?.BringIntoView(new Rect(0, 0, container.ActualWidth, container.ActualHeight));
+        UpdateSymbolCategoryArrows();
+    }
+
+    /// <summary>分类栏的鼠标滚轮改为横向滚动（ScrollViewer 默认只吃垂直滚轮）。</summary>
+    private void OnSymbolCategoryMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        SymbolCategoryScroller.ScrollToHorizontalOffset(
+            SymbolCategoryScroller.HorizontalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// 分类栏鼠标按下：把鼠标捕获到 ScrollViewer（否则子 Button 抢走捕获，窗口收不到移动），
+    /// 记录起点与当前偏移；同时记下按下的分类，松开未拖动时手动触发点击。
+    /// </summary>
+    private void OnSymbolCategoryDragStart(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || SymbolCategoryScroller.ScrollableWidth <= 1)
+        {
+            return;
+        }
+
+        _categoryDragging = true;
+        _categoryDragMoved = false;
+        _categoryDragStartX = e.GetPosition(SymbolCategoryScroller).X;
+        _categoryDragLastX = _categoryDragStartX;
+        _categoryDragStartOffset = SymbolCategoryScroller.HorizontalOffset;
+        // 鼠标捕获后 MouseUp 的 OriginalSource 会变成 ScrollViewer，不能用它反查分类；
+        // 这里在按下时按坐标命中分类项，点击 / 拖动都在抬起时统一处理。
+        _categoryClickIndex = CategoryIndexAt(e.GetPosition(SymbolCategoryScroller).X);
+        SymbolCategoryScroller.CaptureMouse();
+        e.Handled = true;
+    }
+
+    /// <summary>按分类栏内的横坐标找到命中的分类索引。</summary>
+    private int? CategoryIndexAt(double viewportX)
+    {
+        // 容器坐标是内容坐标（含已滚动距离），这里统一换算到同一坐标系。
+        var x = viewportX + SymbolCategoryScroller.HorizontalOffset;
+        for (var i = 0; i < SymbolCategoryItems.Items.Count; i++)
+        {
+            if (SymbolCategoryItems.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
+            {
+                continue;
+            }
+
+            var left = VisualTreeHelper.GetOffset(container).X;
+            if (x >= left && x <= left + container.ActualWidth)
+            {
+                return i;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>分类栏抬起：拖动则切一组，纯点击则选中命中的分类。</summary>
+    private void OnSymbolCategoryDragEnd(object sender, MouseButtonEventArgs e)
+    {
+        if (!_categoryDragging)
+        {
+            return;
+        }
+
+        _categoryDragging = false;
+        if (SymbolCategoryScroller.IsMouseCaptured)
+        {
+            SymbolCategoryScroller.ReleaseMouseCapture();
+        }
+
+        if (_categoryDragMoved)
+        {
+            var dragDelta = _categoryDragLastX - _categoryDragStartX;
+            if (Math.Abs(dragDelta) >= 24)
+            {
+                StepSymbolCategory(dragDelta < 0 ? 1 : -1);
+            }
+
+            _categoryDragMoved = false;
+            _categoryClickIndex = null;
+        }
+        else if (_categoryClickIndex is int idx)
+        {
+            _viewModel?.SelectSymbolCategoryCommand.Execute(idx);
+            _categoryClickIndex = null;
+        }
+
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// 分类栏鼠标移动（窗口级统一处理，避免与面板拖动 / 按钮捕获冲突）：
+    /// 横向距离超过阈值即滚动分类栏；拖动中吞掉事件，既不误触分类点击，也不误拖面板。
+    /// </summary>
+    private bool UpdateSymbolCategoryDrag(MouseEventArgs e)
+    {
+        if (!_categoryDragging || e.LeftButton != MouseButtonState.Pressed)
+        {
+            return false;
+        }
+
+        var delta = e.GetPosition(SymbolCategoryScroller).X - _categoryDragStartX;
+        _categoryDragLastX = e.GetPosition(SymbolCategoryScroller).X;
+        if (!_categoryDragMoved)
+        {
+            if (Math.Abs(delta) < 5)
+            {
+                return false;
+            }
+
+            _categoryDragMoved = true;
+        }
+
+        SymbolCategoryScroller.ScrollToHorizontalOffset(_categoryDragStartOffset - delta);
+        e.Handled = true;
+        return true;
+    }
+
+    /// <summary>点左箭头：选中上一组分类。</summary>
+    private void OnSymbolCategoryPrev(object sender, RoutedEventArgs e) => StepSymbolCategory(-1);
+
+    /// <summary>点右箭头：选中下一组分类。</summary>
+    private void OnSymbolCategoryNext(object sender, RoutedEventArgs e) => StepSymbolCategory(1);
+
+    /// <summary>左右箭头 / 滑动都按「一组」步进，并让选中项自动滚到可见区域。</summary>
+    private void StepSymbolCategory(int delta)
+    {
+        var count = _viewModel?.SymbolCategories.Count ?? 0;
+        var current = _viewModel?.SymbolPageIndex ?? 0;
+        var next = NmCompat.Clamp(current + delta, 0, Math.Max(0, count - 1));
+        if (next == current || _viewModel is null)
+        {
+            return;
+        }
+
+        _viewModel.SelectSymbolCategoryCommand.Execute(next);
+    }
+
+    /// <summary>触摸横向滑动：滑过半格即切换一组分类。</summary>
+    private void OnSymbolCategoryManipulationCompleted(object sender, ManipulationCompletedEventArgs e)
+    {
+        var translation = e.TotalManipulation.Translation.X;
+        if (Math.Abs(translation) < 24)
+        {
+            return;
+        }
+
+        StepSymbolCategory(translation < 0 ? 1 : -1);
+        e.Handled = true;
+    }
+
+    /// <summary>滚动位置变化时更新两端箭头可用态（到第一组 / 最后一组置灰）。</summary>
+    private void OnSymbolCategoryScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        UpdateSymbolCategoryArrows();
+    }
+
+    private void UpdateSymbolCategoryArrows()
+    {
+        var count = _viewModel?.SymbolCategories.Count ?? 0;
+        var index = _viewModel?.SymbolPageIndex ?? 0;
+        SymbolCategoryLeftArrow.IsEnabled = index > 0;
+        SymbolCategoryRightArrow.IsEnabled = index < count - 1;
+    }
+
+    /// <summary>真正允许关闭（退出应用时调用）。</summary>
+    public void AllowClose()
+    {
+        _allowClose = true;
+    }
+
+    /// <summary>设置窗口打开期间由 App 置位：此时 ShowPad 不再把自己重新顶到最上层。</summary>
+    public bool SuppressTopmost { get; set; }
+
+    /// <summary>
+    /// 显示手写板。positionNearCursor=true（"显示在点击位置"开关打开）时，
+    /// 每次显示都重新定位到光标 / 点击位置附近（不抢焦点）——即"一直跟随"。
+    /// 关闭时不重新定位，保留用户手动拖动后的位置。
+    /// </summary>
+    public void ShowPad(bool positionNearCursor = true)
+    {
+        if (positionNearCursor && WindowInterop.TryGetCursorPosition(out var cx, out var cy))
+        {
+            PlaceAtScreenPoint(cx, cy);
+        }
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        KeepOnScreen();
+        if (!SuppressTopmost)
+        {
+            WindowInterop.BringToTopWithoutActivation(this);
+        }
+        _viewModel.OnPadShown();
+    }
+
+    /// <summary>
+    /// 显示在指定屏幕坐标（物理像素）附近。面板已显示时点击了另一个输入框，
+    /// 用这个方法把手写板重新定位到新点击处，实现"一直跟随点击位置"。
+    /// </summary>
+    public void ShowPadAt(int screenX, int screenY)
+    {
+        PlaceAtScreenPoint(screenX, screenY);
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        KeepOnScreen();
+        if (!SuppressTopmost)
+        {
+            WindowInterop.BringToTopWithoutActivation(this);
+        }
+        _viewModel.OnPadShown();
+    }
+
+    public void HidePad()
+    {
+        InkSurface.CancelCurrentStroke();
+        _viewModel.OnPadHidden();
+
+        if (IsVisible)
+        {
+            Hide();
+        }
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _source = PresentationSource.FromVisual(this) as HwndSource;
+        _source?.AddHook(WndProc);
+
+        // 必须等 HWND 创建后追加扩展样式。
+        WindowInterop.ApplyNonActivatingStyles(this);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WmMouseActivate)
+        {
+            // 鼠标点击不激活窗口。
+            handled = true;
+            return new IntPtr(NativeMethods.MaNoActivate);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private void OnStrokeCollected(object? sender, InkStroke stroke)
+    {
+        _viewModel.AddStroke(stroke);
+    }
+
+    /// <summary>
+    /// 右下角拖拽：同时改版面宽高。宽度决定键盘键宽 / 键高（按键自动匹配面板），
+    /// 高度决定手写画布大小；两者都写回设置。
+    /// </summary>
+    private void OnResizeGripDragStarted(object sender, DragStartedEventArgs e)
+    {
+        // 挂起键盘按钮重建：拖动中窗口宽高直接跟鼠标，键盘按钮不逐帧重建；松手再重排一次。
+        VirtualKeyboardPanel.SuspendRebuild = true;
+    }
+
+    private void OnResizeGripDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (DataContext is not ViewModels.PadViewModel viewModel)
+        {
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var dx = dpi.DpiScaleX > 0 ? e.HorizontalChange : 0;
+        var dy = dpi.DpiScaleY > 0 ? e.VerticalChange : 0;
+        // 拖动中只更新尺寸、不落盘（persist:false）；磁盘写入推迟到 DragCompleted。
+        viewModel.ResizePanel(viewModel.PadWidth + dx, viewModel.PadHeight + dy, persist: false);
+    }
+
+    private void OnResizeGripDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        // 松手时一次性重排键盘按钮（按最终尺寸），并只写一次 settings.json。
+        VirtualKeyboardPanel.ResumeRebuild();
+        if (DataContext is ViewModels.PadViewModel viewModel)
+        {
+            viewModel.PersistPanelSize();
+        }
+    }
+
+    /// <summary>
+    /// 设置窗口打开期间，点击写字板任意位置把它换到设置窗口之上。
+    /// 写字板仍是 NOACTIVATE，不抢输入焦点；设置窗口再次点击时会换回上层。
+    /// </summary>
+    private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && SuppressTopmost)
+        {
+            (Application.Current as App)?.BringPadAboveSettings(this);
+        }
+    }
+
+    /// <summary>
+    /// 面板任意边框 / 空白处按住左键即可整体拖动（手写模式没有模式条，所以把拖动区扩到整个面板）。
+    /// 点击画布、按钮、缩略图等交互控件时不接管，保证书写与按键正常。
+    /// </summary>
+    private void OnPanelMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || e.ChangedButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        // 事件来自可交互控件（画布 / 按钮 / Thumb / 滚动条）时不拖动。
+        if (e.OriginalSource is DependencyObject source && IsInsideInteractiveControl(source))
+        {
+            return;
+        }
+
+        // 右下角缩放把手区域：让位给 Thumb，不能被面板整体拖动抢走鼠标。
+        if (WindowInterop.TryGetCursorPosition(out var gx, out var gy))
+        {
+            var grip = ResizeGrip.PointToScreen(new Point(0, 0));
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var gripW = ResizeGrip.ActualWidth * dpi.DpiScaleX;
+            var gripH = ResizeGrip.ActualHeight * dpi.DpiScaleY;
+            if (gx >= grip.X && gx <= grip.X + gripW && gy >= grip.Y && gy <= grip.Y + gripH)
+            {
+                return;
+            }
+        }
+
+        BeginDrag(sender, e);
+    }
+
+    private static bool IsInsideInteractiveControl(DependencyObject element)
+    {
+        DependencyObject? cursor = element;
+        while (cursor is not null)
+        {
+            switch (cursor)
+            {
+                case System.Windows.Controls.Primitives.ButtonBase:
+                case Thumb:
+                case System.Windows.Controls.Primitives.ScrollBar:
+                case Controls.StrokeCanvas:
+                case System.Windows.Controls.TextBox:
+                case System.Windows.Controls.Slider:
+                    return true;
+            }
+
+            if (ReferenceEquals(cursor, element) is false && cursor is System.Windows.Window)
+            {
+                break;
+            }
+
+            cursor = VisualTreeHelper.GetParent(cursor);
+        }
+
+        return false;
+    }
+
+    /// <summary>模式条 / 工具栏按下：开始拖动面板（空白处，不影响按钮点击）。</summary>
+    private void OnDragHandleMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left || sender is not IInputElement element)
+        {
+            return;
+        }
+
+        BeginDrag(sender, e);
+    }
+
+    private void BeginDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (e.Handled || sender is not IInputElement element)
+        {
+            return;
+        }
+
+        if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        _dragging = true;
+        _dragMoved = false;
+        _dragStartCursorX = x;
+        _dragStartCursorY = y;
+        _lastCursorX = x;
+        _lastCursorY = y;
+        Mouse.Capture(element);
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        // 符号分类栏拖动优先：命中后直接吞掉事件，避免同时拖动整个面板。
+        if (UpdateSymbolCategoryDrag(e))
+        {
+            return;
+        }
+
+        if (!_dragging || e.LeftButton != MouseButtonState.Pressed)
+        {
+            return;
+        }
+
+        if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        // 起手 3 物理像素内视为误触，避免点按钮时面板轻微位移。
+        if (!_dragMoved)
+        {
+            if (Math.Abs(x - _dragStartCursorX) + Math.Abs(y - _dragStartCursorY) < 3)
+            {
+                return;
+            }
+
+            _dragMoved = true;
+        }
+
+        // 逐帧增量：Left/Top 是 DIP，光标是物理像素，按当前显示器 DPI 换算。
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (dpi.DpiScaleX > 0)
+        {
+            Left += (x - _lastCursorX) / dpi.DpiScaleX;
+        }
+
+        if (dpi.DpiScaleY > 0)
+        {
+            Top += (y - _lastCursorY) / dpi.DpiScaleY;
+        }
+
+        _lastCursorX = x;
+        _lastCursorY = y;
+        e.Handled = true;
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        if (_dragging)
+        {
+            _dragging = false;
+            _userMoved |= _dragMoved;
+            Mouse.Capture(null);
+            e.Handled = true;
+        }
+
+        base.OnMouseLeftButtonUp(e);
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        if (_dragging)
+        {
+            _dragging = false;
+            _userMoved |= _dragMoved;
+        }
+
+        if (_categoryDragging)
+        {
+            _categoryDragging = false;
+            _categoryDragMoved = false;
+        }
+
+        base.OnLostMouseCapture(e);
+    }
+
+    private void PlaceAtScreenPoint(int cursorX, int cursorY)
+    {
+        var workAreaPixels = WindowInterop.GetWorkingAreaPixels(cursorX, cursorY);
+        var scale = WindowInterop.GetScaleFactorAt(cursorX, cursorY);
+        if (scale <= 0)
+        {
+            scale = 1;
+        }
+
+        var workAreaDip = new RectD(
+            workAreaPixels.X / scale,
+            workAreaPixels.Y / scale,
+            workAreaPixels.Width / scale,
+            workAreaPixels.Height / scale);
+
+        var width = _viewModel.PadWidth;
+        var height = _viewModel.TotalHeight;
+
+        var location = PadPlacement.Compute(cursorX / scale, cursorY / scale, workAreaDip, width, height);
+        Left = location.Left;
+        Top = location.Top;
+    }
+
+    /// <summary>窗口尺寸变化（切换模式）后保证整块面板仍落在当前显示器工作区内。</summary>
+    private void KeepOnScreen()
+    {
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        var width = ActualWidth > 1 ? ActualWidth : _viewModel.PadWidth;
+        var height = ActualHeight > 1 ? ActualHeight : _viewModel.TotalHeight;
+
+        Point center;
+        try
+        {
+            center = PointToScreen(new Point(width / 2, height / 2));
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (dpi.DpiScaleX <= 0 || dpi.DpiScaleY <= 0)
+        {
+            return;
+        }
+
+        var workAreaPixels = WindowInterop.GetWorkingAreaPixels((int)center.X, (int)center.Y);
+        var areaLeft = workAreaPixels.X / dpi.DpiScaleX;
+        var areaTop = workAreaPixels.Y / dpi.DpiScaleY;
+        var areaRight = (workAreaPixels.X + workAreaPixels.Width) / dpi.DpiScaleX;
+        var areaBottom = (workAreaPixels.Y + workAreaPixels.Height) / dpi.DpiScaleY;
+
+        var maxLeft = areaRight - width - 4;
+        var maxTop = areaBottom - height - 4;
+        var newLeft = Math.Max(areaLeft + 4, Math.Min(Left, maxLeft));
+        var newTop = Math.Max(areaTop + 4, Math.Min(Top, maxTop));
+
+        if (Math.Abs(newLeft - Left) > 0.5)
+        {
+            Left = newLeft;
+        }
+
+        if (Math.Abs(newTop - Top) > 0.5)
+        {
+            Top = newTop;
+        }
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            HidePad();
+        }
+
+        base.OnClosing(e);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled)
+        {
+            e.Handled = _viewModel.HandleKey(
+                KeyInterop.VirtualKeyFromKey(e.Key),
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Control),
+                Keyboard.Modifiers.HasFlag(ModifierKeys.Shift),
+                Console.CapsLock);
+        }
+    }
+
+    private void OnEditSpeechReview(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SpeechReviewWindow(_viewModel.SpeechReviewText)
+        {
+            Owner = this,
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            _viewModel.ApplyEditedSpeechReview(dialog.ResultText);
+        }
+    }
+}
