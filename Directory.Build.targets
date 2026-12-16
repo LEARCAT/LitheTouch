@@ -1,0 +1,29 @@
+<Project>
+
+  <!--
+    Win7 兼容：4.8 引用程序集以 NuGet 包提供，无需在构建机安装 targeting pack / 管理员权限。
+    Directory.Build.targets 在各项目设置 TargetFramework 之后导入，因此这里能正确判断 net48。
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net48" Version="1.0.3" PrivateAssets="all" />
+
+    <!--
+      .NET Core → .NET Framework 4.8 的 API/语言补齐：
+      PolySharp  自动生成 IsExternalInit / RequiredMember / CallerArgumentExpression 等 record/init 支持类型；
+      System.Text.Json、System.Memory、Tasks.Extensions、Bcl.AsyncInterfaces 补齐 net48 缺失的 BCL API。
+    -->
+    <PackageReference Include="PolySharp" Version="1.15.0" PrivateAssets="all">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="System.Memory" Version="4.6.0" />
+    <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.5.4" />
+    <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="8.0.0" />
+
+    <!-- 共享 net48 兼容层：链接进每个工程，源文件只有一份。 -->
+    <Compile Include="$(MSBuildThisFileDirectory)src/Shared/Net48Compat.cs" Link="Net48Compat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src/Shared/Net48CryptoCompat.cs" Link="Net48CryptoCompat.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)src/Shared/Net48CompatExtensions.cs" Link="Net48CompatExtensions.cs" />
+  </ItemGroup>
+
+</Project>
