@@ -1,0 +1,135 @@
+<UserControl x:Class="HandwritingIme.App.Views.VirtualKeyboard"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:HandwritingIme.App.Controls"
+             xmlns:icons="clr-namespace:HandwritingIme.App.Services"
+             Focusable="False"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True">
+
+    <UserControl.Resources>
+        <!--
+            键帽造型（圆角 / 描边 / 投影）由按键皮肤字典提供，可在设置里切换
+            经典实体 / iOS 圆润 / 扁平 / 立体凸起四种风格。投影用一条底边
+            而不是 DropShadowEffect，60 多个键同时渲染也不会拖慢触屏响应。
+        -->
+        <Style x:Key="KeyButtonStyle" TargetType="ButtonBase">
+            <Setter Property="Foreground" Value="{DynamicResource KeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource KeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KeyBorderBrush}" />
+            <!-- 圆角 / 描边 / 投影由按键皮肤字典（Skin*）统一给出，切换样式即时生效且明暗主题兼容。 -->
+            <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <!-- 字号 / 内边距不在这里写死：由 VirtualKeyboardLayouts 按四档统一给出，
+                 避免某个 Style 把某一类键的字号带偏。 -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ButtonBase">
+                        <!-- 按下时整颗键帽下沉 2px 并轻微缩小，阴影同步收缩；
+                             不再靠整块变色表达按下，避免彩色皮肤里“一按就糊成纯色块”。 -->
+                        <Grid x:Name="KeyRoot" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <TransformGroup>
+                                    <TranslateTransform x:Name="KeyTranslate" Y="0" />
+                                    <ScaleTransform x:Name="KeyScale" ScaleX="1" ScaleY="1" />
+                                </TransformGroup>
+                            </Grid.RenderTransform>
+                            <Border x:Name="Shadow"
+                                    Background="{DynamicResource SkinKeyShadow}"
+                                    CornerRadius="{DynamicResource SkinKeyCorner}"
+                                    Margin="{DynamicResource SkinKeyShadowMargin}"
+                                    SnapsToDevicePixels="True" />
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{DynamicResource SkinKeyCorner}"
+                                    Margin="{DynamicResource SkinKeyFaceMargin}"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <ContentPresenter HorizontalAlignment="Center"
+                                                      VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                             To="3" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="0.94" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="0.94" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                             To="0.25" Duration="0:0:0.06" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                             To="0" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 功能键：Shift / 中英 / 符号 / ，.!12 / 分页 —— 参考图里这类键底色比字母键深一档。 -->
+        <Style x:Key="ModifierKeyStyle" TargetType="ButtonBase" BasedOn="{StaticResource KeyButtonStyle}">
+            <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
+        </Style>
+
+        <!-- 编辑键：退格 —— 参考图里同样偏灰，图标为深色线框。 -->
+        <Style x:Key="AccentKeyStyle" TargetType="ButtonBase" BasedOn="{StaticResource KeyButtonStyle}">
+            <Setter Property="Background" Value="{DynamicResource ActionKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ActionKeyBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource ActionKeyForeground}" />
+        </Style>
+
+        <!-- 回车键：独立配色，彩色功能键皮肤里用醒目的黄 / 蓝 / 青色。 -->
+        <Style x:Key="EnterKeyStyle" TargetType="ButtonBase" BasedOn="{StaticResource KeyButtonStyle}">
+            <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
+        </Style>
+    </UserControl.Resources>
+
+    <!-- 精简：键盘底板不画线框，靠渐变底色与面板区分，避免多层嵌套框。 -->
+    <Border x:Name="Chrome"
+            Background="{DynamicResource KeyboardBackdropBrush}"
+            BorderThickness="0"
+            CornerRadius="8"
+            controls:RoundedClip.Radius="8"
+            IsManipulationEnabled="True"
+            ManipulationCompleted="OnKeyboardManipulationCompleted"
+            PreviewMouseLeftButtonDown="OnSymbolDragStart"
+            PreviewMouseLeftButtonUp="OnSymbolDragEnd"
+            PreviewMouseWheel="OnKeyboardMouseWheel">
+        <!-- 外边距与行高由 VirtualKeyboardLayouts.Measure 统一给出，
+             行宽严格等于可用宽度，按键按比例缩放，不出现滚动条、裁切或文字溢出。 -->
+        <!-- 不再有 ScrollViewer：任何面板宽度下都整块等比缩放，绝不出现滚动条或裁切。 -->
+        <StackPanel x:Name="RowsHost" />
+    </Border>
+</UserControl>
