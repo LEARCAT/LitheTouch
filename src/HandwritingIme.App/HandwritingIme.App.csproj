@@ -2,15 +2,11 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <!-- 10.0.19041 目标框架会自动带上 Microsoft.Windows.SDK.NET（CsWinRT 投影），
-         从而可以使用 Windows.UI.Input.Inking 等 WinRT API。 -->
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <!-- Win7 兼容：.NET Framework 4.8 + WPF。手写识别统一用 Tablet PC COM（Microsoft.Ink），
+         不依赖 WinRT Windows.UI.Input.Inking（该 API Win7 不存在）。 -->
+    <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>false</UseWindowsForms>
-    <!-- 关键：允许在 Linux/macOS 上编译 Windows 目标（WPF/WinRT 投影可交叉编译）。 -->
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -47,6 +43,16 @@
 
   <ItemGroup>
     <ProjectReference Include="..\HandwritingIme.Core\HandwritingIme.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Win7 兼容：Tablet PC 手写识别 PIA。取自系统 GAC（Windows 自带，6.1.0.0），
+       随程序复制一份到输出目录，避免目标机器 GAC 版本差异；底层依赖系统 InkObj.dll。 -->
+  <ItemGroup>
+    <Reference Include="Microsoft.Ink, Version=6.1.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35, processorArchitecture=MSIL">
+      <HintPath>Libs\Microsoft.Ink.dll</HintPath>
+      <Private>true</Private>
+      <SpecificVersion>false</SpecificVersion>
+    </Reference>
   </ItemGroup>
 
   <!-- 官方版才引用私有授权工程并编译真实 LicenseService。 -->
