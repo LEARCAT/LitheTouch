@@ -1,0 +1,33 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 机械键盘键帽风格：硬朗小圆角 + 清晰描边 + 四周露出的深空灰轴座底座。
+         键面比底座四周都缩进（左右/上 1px、下 3px），像键帽悬浮在方形轴体上，
+         形成梯形键帽的立体段落感；按下时用青轴高亮色呼应机械轴体。 -->
+    <CornerRadius x:Key="SkinKeyCorner">3</CornerRadius>
+    <Thickness x:Key="SkinKeyBorderThickness">1.5</Thickness>
+    <Thickness x:Key="SkinKeyShadowMargin">0,3,0,0</Thickness>
+    <Thickness x:Key="SkinKeyFaceMargin">1,1,1,4</Thickness>
+    <SolidColorBrush x:Key="SkinKeyShadow" Color="#40454D" />
+    <SolidColorBrush x:Key="SkinKeyPress" Color="#3A9D8F" />
+
+    <!-- 功能键与普通键明显分层：功能键灰一档，编辑键再深一档，回车用主题强调色。 -->
+    <SolidColorBrush x:Key="ModifierKeyForeground" Color="#E8EAF0" />
+    <SolidColorBrush x:Key="ModifierKeyBorderBrush" Color="#242A32" />
+    <LinearGradientBrush x:Key="ModifierKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#3B424C" Offset="0" />
+        <GradientStop Color="#2E353E" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="ActionKeyForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ActionKeyBorderBrush" Color="#1D232A" />
+    <LinearGradientBrush x:Key="ActionKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2B323A" Offset="0" />
+        <GradientStop Color="#20272E" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="EnterKeyForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="EnterKeyBorderBrush" Color="#2C7D72" />
+    <LinearGradientBrush x:Key="EnterKeyBackground" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#3A9D8F" Offset="0" />
+        <GradientStop Color="#2C857A" Offset="1" />
+    </LinearGradientBrush>
+</ResourceDictionary>
