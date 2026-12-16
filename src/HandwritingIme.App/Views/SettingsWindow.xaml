@@ -340,6 +340,43 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 强调按钮（保存）：始终保持深色 AccentBrush 底 + 白字，
+             悬停/按下只在底色上叠加暗层，避免被自动主题的浅色 SettingHoverBackground
+             覆盖后出现「浅底白字」看不清的问题。 -->
+        <Style x:Key="AccentFooterButton" TargetType="Button" BasedOn="{StaticResource FooterButton}">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="0"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Border x:Name="Shade" Background="Black" Opacity="0" IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.14" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.24" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <!-- 不透明窗口启用 ClearType；阴影交给 WindowChrome 的系统原生投影。 -->
@@ -547,42 +584,6 @@
                                         </Grid>
                                     </StackPanel>
                                 </Border>
-
-                                <TextBlock Text="外观快捷设置" FontSize="16" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource PanelForeground}" Margin="0,14,0,2" />
-                                <TextBlock Text="与「外观风格」页相同，方便在这里一起调整" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="主题" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="浅色 / 深色 / 自动；自动会按键盘风格生成匹配的整套配色" Style="{StaticResource SettingHint}" />
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1" Style="{StaticResource SettingComboBox}"
-                                                  ItemsSource="{Binding ThemeOptions}" DisplayMemberPath="Label"
-                                                  SelectedValuePath="Value" SelectedValue="{Binding Theme}" Width="150" />
-                                    </Grid>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="键盘风格" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="{Binding KeyStyleLicenseHint}" Style="{StaticResource SettingHint}" />
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1" Style="{StaticResource SettingComboBox}"
-                                                  ItemsSource="{Binding KeyStyleOptions}" DisplayMemberPath="Label"
-                                                  SelectedValuePath="Value" SelectedValue="{Binding KeyStyle}" Width="150" />
-                                    </Grid>
-                                </Border>
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -607,9 +608,9 @@
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <StackPanel>
-                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="显示悬浮图标（单击打开手写板，右键更多）"
+                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="显示悬浮球（单击打开手写板，右键更多）"
                                                   IsChecked="{Binding ShowFloatingBall}" />
-                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="锁定悬浮图标位置（禁止拖动）"
+                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="锁定悬浮球位置（禁止拖动）"
                                                   IsChecked="{Binding LockFloatingBall}" Margin="0,6,0,0" />
                                         <CheckBox Style="{StaticResource SettingCheckBox}" Content="显示系统托盘图标"
                                                   IsChecked="{Binding ShowTrayIcon}" Margin="0,6,0,0" />
@@ -657,28 +658,11 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="图标配色" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="悬浮图标与托盘同步切换" Style="{StaticResource SettingHint}" />
+                                            <TextBlock Text="悬浮球与托盘同步切换" Style="{StaticResource SettingHint}" />
                                         </StackPanel>
                                         <ComboBox Grid.Column="1" Style="{StaticResource SettingComboBox}"
                                                   ItemsSource="{Binding IconToneOptions}" DisplayMemberPath="Label"
                                                   SelectedValuePath="Value" SelectedValue="{Binding IconTone}" Width="150" />
-                                    </Grid>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}" BorderThickness="0">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="悬浮图标图案" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="手写笔 / 深灰鼠标 / 多彩鼠标；配色沿用上方图标配色，托盘图标不受影响"
-                                                       Style="{StaticResource SettingHint}" />
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1" Style="{StaticResource SettingComboBox}"
-                                                  ItemsSource="{Binding FloatingBallIconOptions}" DisplayMemberPath="Label"
-                                                  SelectedValuePath="Value" SelectedValue="{Binding FloatingBallIcon}" Width="150" />
                                     </Grid>
                                 </Border>
                             </StackPanel>
@@ -706,29 +690,9 @@
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <StackPanel>
                                         <CheckBox Style="{StaticResource SettingCheckBox}"
-                                                  Content="开机启动（登录后自动运行）"
-                                                  IsChecked="{Binding AutoStart}" />
-                                        <TextBlock Text="默认开启；关闭后需手动双击 LitheTouch.exe 启动。"
-                                                   Style="{StaticResource SettingHint}" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <StackPanel>
-                                        <CheckBox Style="{StaticResource SettingCheckBox}"
                                                   Content="点击文本框时自动弹出手写板"
                                                   IsChecked="{Binding AutoPopupOnEditText}" />
                                         <TextBlock Text="只在可编辑输入框内点击或出现输入光标时弹出，不会因任意位置点击而误触发。"
-                                                   Style="{StaticResource SettingHint}" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <StackPanel>
-                                        <CheckBox Style="{StaticResource SettingCheckBox}"
-                                                  Content="手写板显示在点击输入框的位置"
-                                                  IsChecked="{Binding ShowPadAtClickPosition}" />
-                                        <TextBlock Text="自动弹出时把手写板定位到你点击的输入框附近（与多文一致）；手动拖动过面板后则保持你的位置。"
                                                    Style="{StaticResource SettingHint}" />
                                     </StackPanel>
                                 </Border>
@@ -762,7 +726,7 @@
                         </ScrollViewer>
                     </TabItem>
 
-                    <!-- 7. 外观风格 -->
+                    <!-- 7. 外观与模糊音 -->
                     <TabItem Style="{StaticResource NavItemStyle}">
                         <TabItem.Header>
                             <Grid>
@@ -776,9 +740,9 @@
                         </TabItem.Header>
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
-                                <TextBlock Text="外观风格" FontSize="16" FontWeight="SemiBold"
+                                <TextBlock Text="外观与模糊音" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
-                                <TextBlock Text="主题、图标配色、键盘风格与悬浮图标图案" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
+                                <TextBlock Text="主题与拼音容错" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <Grid>
@@ -816,26 +780,6 @@
                                                   DisplayMemberPath="Label"
                                                   SelectedValuePath="Value"
                                                   SelectedValue="{Binding IconTone}"
-                                                  Width="150" />
-                                    </Grid>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="悬浮图标图案" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="手写笔 / 深灰鼠标 / 多彩鼠标；配色沿用上方图标配色，托盘图标不受影响" Style="{StaticResource SettingHint}" />
-                                        </StackPanel>
-                                        <ComboBox Grid.Column="1"
-                                                  Style="{StaticResource SettingComboBox}"
-                                                  ItemsSource="{Binding FloatingBallIconOptions}"
-                                                  DisplayMemberPath="Label"
-                                                  SelectedValuePath="Value"
-                                                  SelectedValue="{Binding FloatingBallIcon}"
                                                   Width="150" />
                                     </Grid>
                                 </Border>
@@ -1352,10 +1296,6 @@
                                             <TextBlock Text="3、网卡（含虚拟网卡）与外接移动存储不参与机器码计算，插拔这些设备不会影响授权。"
                                                        Style="{StaticResource SettingHint}" Margin="0,0,0,6" />
                                             <TextBlock Text="4、授权验证完全在本机完成，软件不联网、不上传机器码或使用数据。卸载前如需换机，请保留授权码以便联系作者重新签发。"
-                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,6" />
-                                            <TextBlock Text="5、年费版授权自激活码生成日起一年有效，到期当天仍可使用；终身版永久有效。"
-                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,6" />
-                                            <TextBlock Text="6、年费版可升级为终身版：联系作者按原机器码重新签发终身版激活码，签发日期沿用原购买日；在授权页粘贴新码并点“升级授权”即可覆盖，无需先卸载旧码。"
                                                        Style="{StaticResource SettingHint}" />
                                         </StackPanel>
                                     </ScrollViewer>
@@ -1435,25 +1375,6 @@
                                                         Margin="8,0,0,0" HorizontalAlignment="Left"
                                                         Command="{Binding CopyLicenseCodeCommand}" />
                                             </DockPanel>
-
-                                            <!-- 年费版升级入口：已是年费授权时显示，粘贴终身码后覆盖升级。 -->
-                                            <Border Background="{DynamicResource CanvasBackground}"
-                                                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                                                    CornerRadius="6" Padding="12,10" Margin="0,4,0,10"
-                                                    Visibility="{Binding IsAnnualLicense, Converter={StaticResource BoolToVisibility}}">
-                                                <StackPanel>
-                                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                                        <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronRight}"
-                                                              Width="15" Height="15" Margin="0,0,6,0" />
-                                                        <TextBlock Text="升级为终身版" FontSize="14" FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource PanelForeground}" />
-                                                    </StackPanel>
-                                                    <TextBlock Text="当前为年费版。将作者重新签发的终身版激活码粘贴到上方输入框，点击下方按钮即可覆盖升级，签发日期沿用原年费购买日期，即刻永久有效。"
-                                                               Style="{StaticResource SettingHint}" TextWrapping="Wrap" Margin="0,0,0,8" />
-                                                    <Button Content="升级授权" Height="32" MinWidth="110" HorizontalAlignment="Left"
-                                                            Command="{Binding UpgradeLicenseCommand}" Style="{StaticResource FooterButton}" />
-                                                </StackPanel>
-                                            </Border>
 
                                             <TextBlock Text="购买与咨询" Style="{StaticResource SettingTitle}" Margin="0,6,0,0" />
                                             <TextBlock Style="{StaticResource SettingHint}">
@@ -1562,23 +1483,6 @@
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
                                 <TextBlock Text="版本" Style="{StaticResource SettingTitle}" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding AppVersion}" Style="{StaticResource SettingHint}" />
-                                <TextBlock Text="开发者" Style="{StaticResource SettingTitle}" Margin="0,10,0,0" />
-                                <TextBlock Text="LEARCAT" Style="{StaticResource SettingHint}" />
-                                <TextBlock Text="项目仓库" Style="{StaticResource SettingTitle}" Margin="0,10,0,0" />
-                                <TextBlock Style="{StaticResource SettingHint}">
-                                    <Run Text="Gitee：" />
-                                    <Hyperlink NavigateUri="https://gitee.com/learcat/LitheTouch"
-                                               RequestNavigate="OnHyperlinkRequestNavigate">
-                                        <Run Text="gitee.com/learcat/LitheTouch" />
-                                    </Hyperlink>
-                                </TextBlock>
-                                <TextBlock Style="{StaticResource SettingHint}" Margin="0,2,0,0">
-                                    <Run Text="GitHub：" />
-                                    <Hyperlink NavigateUri="https://github.com/LEARCAT/LitheTouch"
-                                               RequestNavigate="OnHyperlinkRequestNavigate">
-                                        <Run Text="github.com/LEARCAT/LitheTouch" />
-                                    </Hyperlink>
-                                </TextBlock>
                                 <TextBlock Text="识别" Style="{StaticResource SettingTitle}" Margin="0,10,0,0" />
                                 <TextBlock Text="Windows Ink 优先，PaddleOCR 双引擎兜底；符号目录来自 lddgo，界面图标来自 Lucide（ISC）。"
                                            Style="{StaticResource SettingHint}" />
@@ -1613,10 +1517,7 @@
                                 <TextBlock Text="取消" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource FooterButton}"
-                                Background="{DynamicResource AccentBrush}"
-                                BorderBrush="{DynamicResource AccentBrush}"
-                                Foreground="White"
+                        <Button Style="{StaticResource AccentFooterButton}"
                                 Command="{Binding SaveCommand}">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Save}"
