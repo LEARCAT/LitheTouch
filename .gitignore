@@ -1,0 +1,47 @@
+## 构建产物
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+
+## 测试与覆盖率
+TestResults/
+*.trx
+coverage*.xml
+coverage*.json
+
+## 数据生成缓存（原始下载文件不入库；派生数据在 src/HandwritingIme.Core/Data）
+tools/.cache/
+
+## Whisper 模型（体积大，不入库；用 tools/fetch-whisper-model.ps1 下载）
+models/
+*.bin
+
+## 私有授权覆盖：绝不进入公开仓库
+src/HandwritingIme.Licensing/
+src/HandwritingIme.App/Services/LicenseService.cs
+src/HandwritingIme.Tests/LicensingTests.cs
+src/HandwritingIme.Tests/testdata-private.pem
+tools/LicenseGenerator/
+tools/generate-license-icon.py
+tools/lock_preview.png
+授权码生成器.exe
+
+## 本机构建工具与下载缓存
+tools/dotnet8-sdk/
+tools/inno/
+tools/7za/
+tools/*.exe
+tools/*.zip
+tools/*.7z
+.backup-*/
+LitheTouch.exe
+
+## 系统 / 编辑器
+.DS_Store
+Thumbs.db
+*.log
