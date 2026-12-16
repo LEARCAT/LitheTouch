@@ -44,14 +44,14 @@ public sealed class UpdateService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
 
-        var giteeTask = TryFetchReleaseAsync(UpdateCatalog.GiteeLatestUrl, timeout.Token);
-        var githubTask = TryFetchReleaseAsync(UpdateCatalog.GitHubLatestUrl, timeout.Token);
+        var giteeTask = TryFetchReleaseAsync(UpdateCatalog.GiteeLatestUrl, gitee: true, timeout.Token);
+        var githubTask = TryFetchReleaseAsync(UpdateCatalog.GitHubLatestUrl, gitee: false, timeout.Token);
         await Task.WhenAll(giteeTask, githubTask).ConfigureAwait(true);
 
         return UpdateCatalog.Evaluate(currentVersion, await giteeTask, await githubTask);
     }
 
-    private async Task<UpdateRelease?> TryFetchReleaseAsync(string url, CancellationToken cancellationToken)
+    private async Task<UpdateRelease?> TryFetchReleaseAsync(string url, bool gitee, CancellationToken cancellationToken)
     {
         try
         {
@@ -61,8 +61,8 @@ public sealed class UpdateService
                 return null;
             }
 
-            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return UpdateCatalog.ParseReleaseResponse(json);
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            return UpdateCatalog.ParseReleaseResponse(json, gitee);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or TaskCanceledException)
         {
@@ -158,8 +158,8 @@ public sealed class UpdateService
         response.EnsureSuccessStatusCode();
 
         var total = response.Content.Headers.ContentLength;
-        using var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
-        using var destination = new FileStream(
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using var destination = new FileStream(
             target,
             FileMode.Create,
             FileAccess.Write,
@@ -172,13 +172,13 @@ public sealed class UpdateService
         var lastPercent = -1;
         while (true)
         {
-            var read = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false);
+            var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
                 break;
             }
 
-            await destination.WriteAsync(buffer, 0, read, cancellationToken).ConfigureAwait(false);
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
             received += read;
             if (total is > 0 && progress is not null)
             {
@@ -207,7 +207,7 @@ public sealed class UpdateService
                 return null;
             }
 
-            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             return UpdateCatalog.ExtractChecksum(text);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
@@ -216,16 +216,17 @@ public sealed class UpdateService
         }
     }
 
-    private static Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
+    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
     {
-        using var stream = new FileStream(
+        await using var stream = new FileStream(
             path,
             FileMode.Open,
             FileAccess.Read,
             FileShare.Read,
             81920,
-            FileOptions.SequentialScan);
-        return Task.FromResult(NmCompat.Sha256Hex(stream));
+            FileOptions.Asynchronous);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hash);
     }
 
     /// <summary>
@@ -233,7 +234,7 @@ public sealed class UpdateService
     /// </summary>
     public static Process? StartInstallerHelper(string installerPath)
     {
-        var exe = NmCompat.ProcessPath;
+        var exe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
             exe = Path.Combine(AppContext.BaseDirectory, "LitheTouch.exe");
@@ -249,12 +250,12 @@ public sealed class UpdateService
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
         };
-        start.AddArgument("--apply-update");
-        start.AddArgument(installerPath);
-        start.AddArgument("--wait-pid");
-        start.AddArgument(NmCompat.ProcessId.ToString());
-        start.AddArgument("--launch");
-        start.AddArgument(InstalledExePath);
+        start.ArgumentList.Add("--apply-update");
+        start.ArgumentList.Add(installerPath);
+        start.ArgumentList.Add("--wait-pid");
+        start.ArgumentList.Add(Environment.ProcessId.ToString());
+        start.ArgumentList.Add("--launch");
+        start.ArgumentList.Add(InstalledExePath);
         return Process.Start(start);
     }
 }
