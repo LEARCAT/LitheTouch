@@ -31,7 +31,6 @@ public enum IconTone
     Pink = 8,      // 玫红 #D81B60
     Gold = 9,      // 琥珀 #B7791F
     Gray = 10,     // 石墨 #5B6573
-    InkBlack = 11, // 墨黑：安装图标同款近黑深石墨 + 对角光泽（新增配色）
 }
 
 /// <summary>悬浮球外形：圆形 / 圆角方形。托盘图标始终保持圆角方形。</summary>
@@ -39,17 +38,6 @@ public enum FloatingBallShape
 {
     Round = 0,
     Square = 1,
-}
-
-/// <summary>
-/// 悬浮球图案：手写笔（默认，白色笔剪影）/ 深灰鼠标（圆底近黑）/ 多彩鼠标（圆底鲜明跟随主题色）。
-/// 只影响悬浮球；托盘图标始终保持手写笔图案，配色仍由 IconTone 统一控制。
-/// </summary>
-public enum FloatingBallIcon
-{
-    Pen = 0,
-    Mouse = 1,
-    MouseVivid = 2,
 }
 
 /// <summary>虚拟键盘 / 手写侧栏的键帽造型风格。</summary>
@@ -84,7 +72,7 @@ public enum InjectionMethod
 /// <summary>识别后端类型。</summary>
 public enum RecognizerKind
 {
-    /// <summary>系统 Tablet PC 识别器（Microsoft.Ink），Win7 起自带，需安装中文手写识别器。</summary>
+    /// <summary>Windows Ink（Windows.UI.Input.Inking），系统自带，需安装手写识别语言包。</summary>
     WindowsInk = 0,
 
     /// <summary>ONNX 单字模型（占位实现，尚未接入）。</summary>
@@ -151,7 +139,7 @@ public sealed class AppSettings
     /// <summary>手写板高度（DIP）。</summary>
     public double PadHeight { get; set; } = Services.VirtualKeyboardLayouts.DefaultPanelHeight;
 
-    public ThemeMode Theme { get; set; } = ThemeMode.Light;
+    public ThemeMode Theme { get; set; } = ThemeMode.Auto;
 
     /// <summary>悬浮球 / 托盘图标配色（同步切换）。</summary>
     public IconTone IconTone { get; set; } = IconTone.Blue;
@@ -220,16 +208,13 @@ public sealed class AppSettings
     public bool LockFloatingBall { get; set; }
 
     /// <summary>悬浮球不透明度（0.30~1.00）。</summary>
-    public double FloatingBallOpacity { get; set; } = 1.0;
+    public double FloatingBallOpacity { get; set; } = 0.8;
 
     /// <summary>悬浮球缩放（0.7~1.5）。</summary>
-    public double FloatingBallScale { get; set; } = 1.0;
+    public double FloatingBallScale { get; set; } = 0.8;
 
     /// <summary>悬浮球外形：圆形（默认）/ 圆角方形。</summary>
     public FloatingBallShape FloatingBallShape { get; set; } = FloatingBallShape.Round;
-
-    /// <summary>悬浮球图案：手写笔（默认）/ 鼠标（深灰圆底 + 白色鼠标轮廓）。</summary>
-    public FloatingBallIcon FloatingBallIcon { get; set; } = FloatingBallIcon.Pen;
 
     /// <summary>是否显示系统托盘图标；关闭后仍可用热键 / 悬浮球。</summary>
     public bool ShowTrayIcon { get; set; } = true;
@@ -238,9 +223,6 @@ public sealed class AppSettings
 
     /// <summary>点击可输入区域时自动弹出手写板（默认开启，与多文一致）。</summary>
     public bool AutoPopupOnEditText { get; set; } = true;
-
-    /// <summary>开机启动：登录后自动运行本程序（默认开启）。</summary>
-    public bool AutoStart { get; set; } = true;
 
     /// <summary>鼠标左键点击输入框作为触发源。</summary>
     public bool AutoPopupOnMouseClick { get; set; } = true;
@@ -256,9 +238,6 @@ public sealed class AppSettings
 
     /// <summary>焦点离开文本框时自动收起手写板。</summary>
     public bool HideOnFocusLeave { get; set; }
-
-    /// <summary>点击输入框自动弹出时，把手写板定位到点击位置附近（默认开启，与多文一致）。</summary>
-    public bool ShowPadAtClickPosition { get; set; } = true;
 
     // ---------- 工具栏 ----------
 
@@ -300,24 +279,23 @@ public sealed class AppSettings
             modeHotkey = DefaultModeHotkey;
         }
 
-        var theme = NmCompat.IsDefined(Theme) ? Theme : ThemeMode.Light;
-        var iconTone = NmCompat.IsDefined(IconTone) ? IconTone : IconTone.Blue;
-        var keyStyle = NmCompat.IsDefined(KeyStyle) ? KeyStyle : KeyStyle.Classic;
-        var injection = NmCompat.IsDefined(InjectionMethod) ? InjectionMethod : HandwritingIme.Core.Models.InjectionMethod.Auto;
-        var writingMode = NmCompat.IsDefined(WritingMode) ? WritingMode : HandwritingIme.Core.Models.WritingMode.SingleCharacter;
-        var recognizer = NmCompat.IsDefined(Recognizer) ? Recognizer : RecognizerKind.WindowsInk;
-        var inputMode = NmCompat.IsDefined(DefaultInputMode) ? DefaultInputMode : InputMode.Handwriting;
-        var pageKeys = NmCompat.IsDefined(PageKeys) ? PageKeys : HandwritingIme.Core.Models.PageKeys.CommaPeriod;
-        var speechBackend = NmCompat.IsDefined(SpeechBackend) ? SpeechBackend : SpeechBackendKind.SystemSpeech;
+        var theme = Enum.IsDefined(Theme) ? Theme : ThemeMode.Auto;
+        var iconTone = Enum.IsDefined(IconTone) ? IconTone : IconTone.Blue;
+        var keyStyle = Enum.IsDefined(KeyStyle) ? KeyStyle : KeyStyle.Classic;
+        var injection = Enum.IsDefined(InjectionMethod) ? InjectionMethod : HandwritingIme.Core.Models.InjectionMethod.Auto;
+        var writingMode = Enum.IsDefined(WritingMode) ? WritingMode : HandwritingIme.Core.Models.WritingMode.SingleCharacter;
+        var recognizer = Enum.IsDefined(Recognizer) ? Recognizer : RecognizerKind.WindowsInk;
+        var inputMode = Enum.IsDefined(DefaultInputMode) ? DefaultInputMode : InputMode.Handwriting;
+        var pageKeys = Enum.IsDefined(PageKeys) ? PageKeys : HandwritingIme.Core.Models.PageKeys.CommaPeriod;
+        var speechBackend = Enum.IsDefined(SpeechBackend) ? SpeechBackend : SpeechBackendKind.SystemSpeech;
         var speechResultMode = Enum.IsDefined(typeof(HandwritingIme.Core.Models.SpeechResultMode), SpeechResultMode)
             ? SpeechResultMode
             : HandwritingIme.Core.Models.SpeechResultMode.DirectCommit;
-        var keySize = NmCompat.IsDefined(KeyboardKeySize) ? KeyboardKeySize : KeyboardKeySize.Medium;
-        var pinyinKeyboard = NmCompat.IsDefined(PinyinKeyboardLayout) ? PinyinKeyboardLayout : PinyinKeyboardLayoutMode.Qwerty26;
-        var hookMode = NmCompat.IsDefined(HookMode) ? HookMode : Services.KeyboardHookMode.Minimal;
-        var ballEdge = NmCompat.IsDefined(FloatingBallEdge) ? FloatingBallEdge : BallDockEdge.None;
-        var ballShape = NmCompat.IsDefined(FloatingBallShape) ? FloatingBallShape : FloatingBallShape.Round;
-        var ballIcon = NmCompat.IsDefined(FloatingBallIcon) ? FloatingBallIcon : FloatingBallIcon.Pen;
+        var keySize = Enum.IsDefined(KeyboardKeySize) ? KeyboardKeySize : KeyboardKeySize.Medium;
+        var pinyinKeyboard = Enum.IsDefined(PinyinKeyboardLayout) ? PinyinKeyboardLayout : PinyinKeyboardLayoutMode.Qwerty26;
+        var hookMode = Enum.IsDefined(HookMode) ? HookMode : Services.KeyboardHookMode.Minimal;
+        var ballEdge = Enum.IsDefined(FloatingBallEdge) ? FloatingBallEdge : BallDockEdge.None;
+        var ballShape = Enum.IsDefined(FloatingBallShape) ? FloatingBallShape : FloatingBallShape.Round;
 
         return new AppSettings
         {
@@ -326,23 +304,23 @@ public sealed class AppSettings
             DefaultInputMode = inputMode,
             FuzzyPinyin = FuzzyPinyin?.Copy() ?? new FuzzyPinyinOptions(),
             PageKeys = pageKeys,
-            CandidateCount = NmCompat.Clamp(CandidateCount, 1, 20),
+            CandidateCount = Math.Clamp(CandidateCount, 1, 20),
             EnglishCompletion = EnglishCompletion,
-            EnglishSuggestionCount = NmCompat.Clamp(EnglishSuggestionCount, 1, 20),
+            EnglishSuggestionCount = Math.Clamp(EnglishSuggestionCount, 1, 20),
             EnglishAutoCorrect = EnglishAutoCorrect,
             EnglishSentenceCapitalization = EnglishSentenceCapitalization,
-            PadWidth = NmCompat.Clamp(PadWidth, VirtualKeyboardLayouts.MinimumPanelWidth, VirtualKeyboardLayouts.MaximumPanelWidth),
-            PadHeight = NmCompat.Clamp(PadHeight, VirtualKeyboardLayouts.MinimumPanelHeight, VirtualKeyboardLayouts.MaximumPanelHeight),
+            PadWidth = Math.Clamp(PadWidth, VirtualKeyboardLayouts.MinimumPanelWidth, VirtualKeyboardLayouts.MaximumPanelWidth),
+            PadHeight = Math.Clamp(PadHeight, VirtualKeyboardLayouts.MinimumPanelHeight, VirtualKeyboardLayouts.MaximumPanelHeight),
             Theme = theme,
             IconTone = iconTone,
             KeyStyle = keyStyle,
             InjectionMethod = injection,
             WritingMode = writingMode,
             AutoRecognize = AutoRecognize,
-            AutoRecognizeDelayMs = NmCompat.Clamp(AutoRecognizeDelayMs, 40, 5000),
+            AutoRecognizeDelayMs = Math.Clamp(AutoRecognizeDelayMs, 40, 5000),
             Recognizer = recognizer,
             SpeechBackend = speechBackend,
-            SpeechMaxDurationSeconds = NmCompat.Clamp(
+            SpeechMaxDurationSeconds = Math.Clamp(
                 SpeechMaxDurationSeconds,
                 Services.SpeechBackendSelector.MinDurationSeconds,
                 Services.SpeechBackendSelector.MaxDurationSeconds),
@@ -357,21 +335,18 @@ public sealed class AppSettings
             HookMode = hookMode,
             ShowFloatingBall = ShowFloatingBall,
             LockFloatingBall = LockFloatingBall,
-            FloatingBallOpacity = NmCompat.Clamp(
+            FloatingBallOpacity = Math.Clamp(
                 double.IsNaN(FloatingBallOpacity) ? 1.0 : FloatingBallOpacity, 0.2, 1.0),
-            FloatingBallScale = NmCompat.Clamp(
+            FloatingBallScale = Math.Clamp(
                 double.IsNaN(FloatingBallScale) ? 1.0 : FloatingBallScale, 0.7, 1.5),
             FloatingBallShape = ballShape,
-            FloatingBallIcon = ballIcon,
             ShowTrayIcon = ShowTrayIcon,
             AutoPopupOnEditText = AutoPopupOnEditText,
-            AutoStart = AutoStart,
             AutoPopupOnMouseClick = AutoPopupOnMouseClick,
             AutoPopupOnTouchClick = AutoPopupOnTouchClick,
             AutoPopupOnCaret = AutoPopupOnCaret,
             AutoPopupOnFocus = AutoPopupOnFocus,
             HideOnFocusLeave = HideOnFocusLeave,
-            ShowPadAtClickPosition = ShowPadAtClickPosition,
             ShowModeBar = ShowModeBar,
             FloatingBallLeft = ClampBallCoordinate(FloatingBallLeft),
             FloatingBallTop = ClampBallCoordinate(FloatingBallTop),
@@ -397,8 +372,6 @@ public sealed class AppSettings
         KeyStyle = KeyStyle.Classic;
         Recognizer = RecognizerKind.WindowsInk;
         SpeechBackend = SpeechBackendKind.SystemSpeech;
-        IconTone = IconTone.Gray;
-        FloatingBallIcon = FloatingBallIcon.Pen;
         WhisperModelPath = string.Empty;
     }
 
@@ -410,7 +383,7 @@ public sealed class AppSettings
             return null;
         }
 
-        return NmCompat.Clamp(value.Value, -32000, 32000);
+        return Math.Clamp(value.Value, -32000, 32000);
     }
 
     public AppSettings Clone()
