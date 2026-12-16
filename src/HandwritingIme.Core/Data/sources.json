@@ -1,0 +1,94 @@
+{
+  "generatedBy": "tools/fetch-data.py",
+  "license": "MIT (all upstream sources)",
+  "sources": {
+    "jieba": {
+      "project": "fxsjy/jieba",
+      "url": "https://raw.githubusercontent.com/fxsjy/jieba/master/jieba/dict.txt",
+      "sha256": "7197c3211ddd98962b036cdf40324d1ea2bfaa12bd028e68faa70111a88e12a8",
+      "licenseUrl": "https://raw.githubusercontent.com/fxsjy/jieba/master/LICENSE"
+    },
+    "pinyin": {
+      "project": "mozillazg/pinyin-data",
+      "url": "https://raw.githubusercontent.com/mozillazg/pinyin-data/master/pinyin.txt",
+      "sha256": "57f110a03bf8f67a445fc3be2f61dad87bef172f2e9a73ebc3519a2e938d6d0f",
+      "licenseUrl": "https://raw.githubusercontent.com/mozillazg/pinyin-data/master/LICENSE"
+    },
+    "phrase": {
+      "project": "mozillazg/phrase-pinyin-data",
+      "url": "https://raw.githubusercontent.com/mozillazg/phrase-pinyin-data/master/pinyin.txt",
+      "sha256": "8dc18f4d07772759d8a96ca3a0882d5aa8b5db012fe654c71ed5e48a6a457aa8",
+      "licenseUrl": "https://raw.githubusercontent.com/mozillazg/phrase-pinyin-data/master/LICENSE"
+    },
+    "xinhua": {
+      "project": "pwxcoo/chinese-xinhua",
+      "url": "https://raw.githubusercontent.com/pwxcoo/chinese-xinhua/master/data/word.json",
+      "sha256": "8ae3453eacc5b0f3fdfba47eac8bb686cd73914d278e8b851ae6ef81082f80e7",
+      "licenseUrl": "https://raw.githubusercontent.com/pwxcoo/chinese-xinhua/master/LICENSE"
+    },
+    "cnchar": {
+      "project": "theajack/cnchar (cnchar-order)",
+      "url": "https://registry.npmjs.org/cnchar-order/-/cnchar-order-3.2.6.tgz",
+      "sha256": "98112307108d5815203d6eeafae05fac332f2040433f006782e305e96e729d58",
+      "licenseUrl": "https://raw.githubusercontent.com/theajack/cnchar/master/LICENSE"
+    }
+  },
+  "counts": {
+    "jiebaWords": 348436,
+    "lexiconEntries": 408161,
+    "uniqueWords": 348433,
+    "pinyinChars": 11925,
+    "pinyinSyllables": 420,
+    "strokeChars": 7298,
+    "strokeWords": 30000,
+    "strokeEntries": 37298,
+    "xinhuaStrokeChars": 7045,
+    "cncharStrokeChars": 6939,
+    "strokeConflicts": 52
+  },
+  "transformations": [
+    "词条：仅保留纯汉字（含〇）、长度 1..8 的 jieba 词条，保留原词频。",
+    "读音：去声调、ü→v；词组优先采用 phrase-pinyin-data，多音字按词长限制变体数（1字全部、2字≤4、3字≤2、4字以上取首读音）。",
+    "压缩：lexicon.txt.gz / stroke/entries.txt.gz 使用 gzip（level 9, mtime=0），运行期 .NET GZipStream 解压。",
+    "笔顺：五笔画编码，横1竖2撇3点/捺4折5；新华字典笔顺编号为主，cnchar-order 补齐，冲突以新华为准。"
+  ],
+  "english": {
+    "generatedBy": "tools/fetch-english-data.py",
+    "license": "SCOWL 宽松许可 + google-10000-english 公有领域主张（详见 sources）",
+    "sources": {
+      "scowl": {
+        "project": "en-wl/wordlist (SCOWL 2020.12.07)",
+        "url": "https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz",
+        "licenseUrl": "https://raw.githubusercontent.com/en-wl/wordlist/master/Copyright",
+        "license": "Permissive: use/copy/modify/distribute/sell for any purpose, keep copyright notice.",
+        "sha256": "5587667caa20c4891390c2d42dbb4d5c4c3f41bee77af1457ece3ba23fb859cc"
+      },
+      "google10000": {
+        "project": "first20hours/google-10000-english",
+        "url": "https://raw.githubusercontent.com/first20hours/google-10000-english/master/google-10000-english.txt",
+        "licenseUrl": "https://github.com/first20hours/google-10000-english",
+        "license": "Repo carries no LICENSE file; README states the list is the 10k most common English words from Google's Trillion Word Corpus. Upstream Google n-gram data may be freely used for any purpose with appreciated acknowledgement.",
+        "sha256": "9c965d384526facc59260e94f8ccff1582633fa385004abe1455ed457062acbc"
+      }
+    },
+    "counts": {
+      "words": 59641,
+      "googleRanked": 7884,
+      "apostropheWords": 61,
+      "hyphenWords": 27
+    },
+    "transformations": [
+      "词表：SCOWL english-words 10/20/35/40/50 与 english-contractions 10/35/40/50 的并集；仅保留小写 ASCII 字母、撇号、连字符，长度 1..24（单字母只保留 a/i）。",
+      "撇号：只保留常见缩写（n't/'re/'ve/'ll/'d/'m 及人工白名单），丢弃所有格 ability's 与外来词。",
+      "连字符：SCOWL 主词表不含复合词，仅补入人工挑选的 27 个高频固定拼写（如 well-known）。",
+      "词频：命中 google-10000-english 排名 r 时取 10,000,000-100r；否则按 SCOWL size 档位取 8M/6M/4M/2M/0.5M。Google 排名的查表键会去掉撇号与连字符（don't → dont）。",
+      "压缩：gzip level 9，mtime=0，运行期 .NET GZipStream 解压。"
+    ],
+    "output": {
+      "path": "english/frequency.txt.gz",
+      "sha256": "5cd693f86e339d57b263d879aa055d6791c1db4a56f8bcd444cba8aec1aeefe1",
+      "bytes": 219543,
+      "words": 59641
+    }
+  }
+}
