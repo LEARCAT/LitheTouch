@@ -1,0 +1,15 @@
+google-10000-english
+===================
+
+URL: https://github.com/first20hours/google-10000-english
+原始文件: google-10000-english.txt
+SHA-256: 9c965d384526facc59260e94f8ccff1582633fa385004abe1455ed457062acbc
+
+该仓库未附 LICENSE 文件。README 说明：本列表是 Google Web Trillion Word
+Corpus 中词频最高的 1 万个英文词，按 n-gram 词频排序；仓库以公有领域/无限制
+使用的主张发布（README 未附加许可限制）。上游 Google n-gram 数据的使用条款为
+「any purpose 均可自由使用，致谢 Google Books Ngram Viewer 与链接
+http://books.google.com/ngrams 会被感谢」。
+
+本工程只使用其词序（排名）作为词频信号，不复制任何 Google 原始语料；
+词表本身来自 SCOWL（宽松许可，见 scowl-COPYRIGHT.txt）。
