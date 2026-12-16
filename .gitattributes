@@ -1,0 +1,57 @@
+# 默认交给 Git 判断是否为文本；命中下面规则的按规则处理。
+* text=auto
+
+# ---------------------------------------------------------------------------
+# 脚本：Windows 侧必须 CRLF（PowerShell 5.1 对 LF 的 .ps1 偶发解析问题），
+#       Unix 侧必须 LF（否则 bash 报 $'\r': command not found）。
+# ---------------------------------------------------------------------------
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.sh text eol=lf
+
+# ---------------------------------------------------------------------------
+# 源码与工程文件：统一 LF，避免双系统来回 checkout 时产生整文件 diff。
+# ---------------------------------------------------------------------------
+*.cs text eol=lf
+*.xaml text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+*.sln text eol=lf
+*.py text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# ---------------------------------------------------------------------------
+# 数据文件：一律不做换行转换。
+# .gz 是二进制；.txt 词库/笔顺/词频是生成产物，逐字节比对校验和，
+# 任何 CRLF 转换都会破坏 sources.json 里记录的 SHA-256。
+# ---------------------------------------------------------------------------
+src/HandwritingIme.Core/Data/** -text
+tools/.cache/** -text
+*.gz -text
+*.tgz -text
+*.zip -text
+*.bin -text
+*.json.gz -text
+
+# ---------------------------------------------------------------------------
+# 图片 / 可执行 / 二进制资源
+# ---------------------------------------------------------------------------
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.exe binary
+*.dll binary
+*.pdb binary
+*.wav binary
+*.mp3 binary
+*.ttf binary
+*.otf binary
