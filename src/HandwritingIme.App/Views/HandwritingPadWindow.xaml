@@ -1,0 +1,1192 @@
+<Window x:Class="HandwritingIme.App.Views.HandwritingPadWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:HandwritingIme.App.Controls"
+        xmlns:views="clr-namespace:HandwritingIme.App.Views"
+        xmlns:models="clr-namespace:HandwritingIme.Core.Models;assembly=HandwritingIme.Core"
+        xmlns:icons="clr-namespace:HandwritingIme.App.Services"
+        Title="轻格手写 LitheTouch"
+        Width="{Binding PadWidth}"
+        Height="{Binding TotalHeight}"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        Focusable="False"
+        PreviewMouseDown="OnWindowPreviewMouseDown"
+        UseLayoutRounding="True"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+
+    <Window.Resources>
+        <!-- 工具按钮：参考图里的功能键是 4 DIP 圆角的浅灰方键，按下时下沉一档。 -->
+        <Style x:Key="ToolButtonStyle" TargetType="Button">
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="MinWidth" Value="52" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="ToolButtonPressScale" ScaleX="1" ScaleY="1" />
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsPressed" Value="True">
+                                                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="0.94" Duration="0:0:0.05" />
+                                            <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="0.94" Duration="0:0:0.05" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.11" />
+                                            <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.11" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 顶部模式页签：图标在左、文字在右；选中时白色圆角底 + 蓝色下划线（参考图 toolbar）。 -->
+        <Style x:Key="ModeTabStyle" TargetType="RadioButton">
+            <Setter Property="Margin" Value="4,0" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="MinWidth" Value="84" />
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="4"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Underline"
+                                    Height="2"
+                                    Width="32"
+                                    Margin="0,0,0,2"
+                                    CornerRadius="1"
+                                    VerticalAlignment="Bottom"
+                                    HorizontalAlignment="Center"
+                                    Background="{DynamicResource AccentBrush}"
+                                    Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ToolButtonHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TabActiveBackground}" />
+                                <Setter TargetName="Underline" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource TabActiveForeground}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 模式条两端的纯图标按钮（齿轮 / 关闭）。 -->
+        <Style x:Key="IconButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="ToolPressScale" ScaleX="1" ScaleY="1" />
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ToolButtonHoverBackground}" />
+                                <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="0.9" Duration="0:0:0.05" />
+                                            <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="0.9" Duration="0:0:0.05" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.11" />
+                                            <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.11" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 分类栏两端箭头：和分类同一行，点击翻一组；到头时置灰。 -->
+        <Style x:Key="CategoryArrowButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="40" />
+            <!-- 显式 Height + 默认 Stretch 会把按钮顶到行首，图标因此比分类文字高了约 9px；
+                 必须显式居中，箭头才与分类文字同一水平线。 -->
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ToolButtonHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.28" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 符号面板顶部分类导航：普通态收敛、选中态加下划线，和输入法的分类栏一致。 -->
+        <Style x:Key="SymbolCategoryButtonStyle" TargetType="Button">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="8,2" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="MinWidth" Value="48" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <Border x:Name="SelectedBar"
+                                        Height="3"
+                                        Margin="2,0,2,1"
+                                        CornerRadius="1.5"
+                                        HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Bottom"
+                                        Background="{DynamicResource AccentBrush}"
+                                        Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Value="True">
+                                <DataTrigger.Binding>
+                                    <Binding Path="IsSelected" />
+                                </DataTrigger.Binding>
+                                <Setter TargetName="SelectedBar" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TabActiveForeground}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 候选格：固定行内均匀分列，单元格之间只有 1px 竖线；内容用 Viewbox 按宽高自适应 -->
+        <Style x:Key="CandidateCellStyle" TargetType="Button">
+            <Setter Property="Padding" Value="2,1" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CanvasBorder}" />
+            <Setter Property="BorderThickness" Value="0,0,1,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PageButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="42" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="Background" Value="{DynamicResource CandidateBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KeyBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="PagePressScale" ScaleX="1" ScaleY="1" />
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="0.9" Duration="0:0:0.05" />
+                                            <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="0.9" Duration="0:0:0.05" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.11" />
+                                            <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.11" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 手写板右侧功能栏的键帽：与虚拟键盘共用同一套按键皮肤（Skin*），切换风格同步生效。 -->
+        <Style x:Key="PadKeyStyle" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,6,6" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="KeyRoot" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <TransformGroup>
+                                    <TranslateTransform x:Name="KeyTranslate" Y="0" />
+                                    <ScaleTransform x:Name="KeyScale" ScaleX="1" ScaleY="1" />
+                                </TransformGroup>
+                            </Grid.RenderTransform>
+                            <Border x:Name="Shadow"
+                                    Background="{DynamicResource SkinKeyShadow}"
+                                    CornerRadius="{DynamicResource SkinKeyCorner}"
+                                    Margin="{DynamicResource SkinKeyShadowMargin}" />
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="{DynamicResource SkinKeyCorner}"
+                                    Margin="{DynamicResource SkinKeyFaceMargin}">
+                                <Grid>
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsPressed" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                             To="3" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="0.94" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="0.94" Duration="0:0:0.06" />
+                                            <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                             To="0.25" Duration="0:0:0.06" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                             To="0" Duration="0:0:0.12" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.12" />
+                                            <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.12" />
+                                            <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                             To="1" Duration="0:0:0.12" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 侧栏退格 / 回车：前景色跟随编辑键与回车键，避免深色键帽配深色字。 -->
+        <Style x:Key="PadActionKeyStyle" TargetType="Button" BasedOn="{StaticResource PadKeyStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource ActionKeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource ActionKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource ActionKeyBorderBrush}" />
+        </Style>
+        <Style x:Key="PadEnterKeyStyle" TargetType="Button" BasedOn="{StaticResource PadKeyStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
+            <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
+        </Style>
+
+        <!-- 手写画布左下角的「单字 / 连写」小标签（参考图 bottom-left chip）。 -->
+        <Style x:Key="WritingModeChipStyle" TargetType="ToggleButton">
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
+            <Setter Property="Background" Value="{DynamicResource CandidateBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CanvasBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="12"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 面板右键菜单：承载手写模式按多文复刻后从面板上移除的入口，
+             保证语音 / 识别 / 键盘 / 设置 / 隐藏等功能一个都不丢。 -->
+        <ContextMenu x:Key="PadContextMenu">
+            <MenuItem Header="手写" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Handwriting}" />
+            <MenuItem Header="拼音" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Pinyin}" />
+            <MenuItem Header="笔画" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Stroke}" />
+            <MenuItem Header="英文" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.EnglishSymbol}" />
+            <MenuItem Header="数字 / 符号" Command="{Binding SelectNumbersCommand}" />
+            <Separator />
+            <MenuItem Header="语音输入" Command="{Binding ToggleSpeechCommand}" />
+            <MenuItem Header="立即识别" Command="{Binding RecognizeCommand}" />
+            <MenuItem Header="清空编码 / 笔迹" Command="{Binding ClearCodeCommand}" />
+            <MenuItem Header="显示 / 收起虚拟键盘" Command="{Binding ToggleKeyboardCommand}" />
+            <MenuItem Header="26 键 / 9 键切换" Command="{Binding TogglePinyinLayoutCommand}" />
+            <MenuItem Header="放大键盘（A+）" Command="{Binding IncreaseKeyboardSizeCommand}" />
+            <MenuItem Header="缩小键盘（A-）" Command="{Binding DecreaseKeyboardSizeCommand}" />
+            <MenuItem Header="切换单字 / 连写" Command="{Binding ToggleModeCommand}" />
+            <Separator />
+            <MenuItem Header="设置…" Command="{Binding OpenSettingsCommand}" />
+            <MenuItem Header="隐藏手写板" Command="{Binding HideCommand}" />
+        </ContextMenu>
+
+    </Window.Resources>
+
+    <!-- 外层只负责圆角背景；内容放在内层带 Clip 的 Border 里，
+         否则 Border.CornerRadius 不会裁剪直角的子元素，圆角处会出现灰色直角。
+         注意：绝不能在这层挂 DropShadowEffect —— WPF 中带 Effect 的 Border 会先把
+         自身渲染到矩形纹理，导致 CornerRadius 对 Background 的裁剪失效，四角露出
+         与背景同色的直角矩形块（用户反复反馈的"四角矩形阴影"）。阴影由此层的
+         BorderBrush/BorderThickness 提供描边即可，保持四角干净。 -->
+    <Border Background="{DynamicResource PanelBackground}"
+            BorderBrush="{DynamicResource PanelBorder}"
+            BorderThickness="1"
+            CornerRadius="12"
+            ContextMenu="{StaticResource PadContextMenu}"
+            MouseLeftButtonDown="OnPanelMouseDown">
+
+        <Grid>
+        <Border CornerRadius="11"
+                Padding="10"
+                Background="Transparent"
+                controls:RoundedClip.Radius="11">
+            <!-- 严格按多文复刻，主体只有 4 行：顶栏 / 候选条 / 画布 / 键盘。
+                 编码行、目标工具栏、键盘抬头行等辅助行全部删除（不是折叠），
+                 被移除的入口统一收进右键菜单。 -->
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="{Binding ModeBarRowHeight}" />
+                    <RowDefinition Height="{Binding CandidateBarRowHeight}" />
+                    <RowDefinition Height="{Binding CanvasRowRowHeight}" />
+                    <RowDefinition Height="{Binding KeyboardRowRowHeight}" />
+                </Grid.RowDefinitions>
+
+                <!-- 顶栏：⚙ 拼音 手写 笔画 数字 ✕（手写 / 键盘模式都显示，与多文一致） -->
+                <Grid Grid.Row="0"
+                      Visibility="{Binding ShowsModeBar, Converter={StaticResource BoolToVisibility}}"
+                      Cursor="SizeAll"
+                      MouseLeftButtonDown="OnDragHandleMouseDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,8,0,0">
+                        <Button Style="{StaticResource IconButtonStyle}"
+                                Command="{Binding OpenSettingsCommand}"
+                                ToolTip="设置…（也可在面板上右键）">
+                            <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Settings}" Width="20" Height="20" />
+                        </Button>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Margin="0,11,0,0">
+                        <RadioButton GroupName="InputModeGroup"
+                                     Style="{StaticResource ModeTabStyle}"
+                                     IsChecked="{Binding IsFirstModeTabActive, Mode=OneWay}"
+                                     Command="{Binding SelectModeCommand}"
+                                     CommandParameter="{x:Static models:InputMode.Pinyin}"
+                                     ToolTip="全拼 / 简拼 / 前缀输入；英文态点此切回拼音">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}"
+                                          Data="{x:Static icons:AppIcons.Pinyin}" Width="18" Height="18"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="{Binding FirstModeTabLabel}" FontSize="13" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton GroupName="InputModeGroup"
+                                     Style="{StaticResource ModeTabStyle}"
+                                     IsChecked="{Binding IsHandwritingMode, Mode=OneWay}"
+                                     Command="{Binding SelectModeCommand}"
+                                     CommandParameter="{x:Static models:InputMode.Handwriting}"
+                                     ToolTip="手写识别">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}"
+                                          Data="{x:Static icons:AppIcons.Handwriting}" Width="18" Height="18"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="手写" FontSize="13" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton GroupName="InputModeGroup"
+                                     Style="{StaticResource ModeTabStyle}"
+                                     IsChecked="{Binding IsStrokeMode, Mode=OneWay}"
+                                     Command="{Binding SelectModeCommand}"
+                                     CommandParameter="{x:Static models:InputMode.Stroke}"
+                                     ToolTip="五笔画输入">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}"
+                                          Data="{x:Static icons:AppIcons.Stroke}" Width="18" Height="18"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="笔画" FontSize="13" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <RadioButton GroupName="InputModeGroup"
+                                     Style="{StaticResource ModeTabStyle}"
+                                     IsChecked="{Binding IsNumbersTabActive, Mode=OneWay}"
+                                     Command="{Binding SelectNumbersCommand}"
+                                     ToolTip="数字 / 符号键盘">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}"
+                                          Data="{x:Static icons:AppIcons.Numbers}" Width="18" Height="18"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="数字" FontSize="13" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+
+                        <!-- 计算器：紧跟「数字」页签，同一水平线、同样图标 + 文字样式。 -->
+                        <Button Margin="4,0"
+                                Padding="10,3"
+                                MinWidth="84"
+                                FontSize="13"
+                                Foreground="{DynamicResource SubtleForeground}"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                Focusable="False"
+                                IsTabStop="False"
+                                Command="{Binding OpenCalculatorCommand}"
+                                ToolTip="打开系统计算器">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="CalcBd"
+                                            Background="{TemplateBinding Background}"
+                                            CornerRadius="4"
+                                            Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="CalcBd" Property="Background" Value="{DynamicResource ToolButtonHoverBackground}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}"
+                                          Data="{x:Static icons:AppIcons.Calculator}" Width="18" Height="18"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="计算器" FontSize="13" Margin="6,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- 顶栏右端只留关闭按钮。 -->
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Top"
+                                Margin="0,8,0,0">
+                        <Button Style="{StaticResource IconButtonStyle}"
+                                Command="{Binding HideCommand}"
+                                ToolTip="隐藏手写板（Esc）">
+                        <!-- 关闭比左侧齿轮略小一档：齿轮 20×20 实心圆视觉饱满，
+                             X 为撑到四角的对角线，同样尺寸会显得更大，故用 17×17，
+                             借按钮 ContentPresenter 居中保持与齿轮同一水平线。 -->
+                        <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.CloseFit}"
+                              Width="17" Height="17" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 候选条：顶栏下方固定行高，有无候选 / 是否显示编码都不改变位置与高度。
+                     候选字按列数均匀分格，每格用 Viewbox 根据可用宽度和高度缩放文字。 -->
+                <!-- 精简：候选条不画线框，靠略深的底色与面板区分，避免「一圈套一圈」。 -->
+                <Border Grid.Row="1"
+                        Visibility="{Binding ShowsCandidateBar, Converter={StaticResource BoolToVisibility}}"
+                        Background="{DynamicResource CandidateBarBackground}"
+                        BorderThickness="0"
+                        CornerRadius="8"
+                        Padding="3"
+                        Margin="0,0,0,10"
+                        VerticalAlignment="Stretch"
+                        controls:RoundedClip.Radius="8">
+                    <Grid>
+                        <!-- 符号面板：顶部分类导航按站点原始分类逐个列出。
+                             不显示滚动条滑块；分类多时用两端箭头点击翻动，也保留拖动/滚轮横向滑动；
+                             选中分类由 code-behind 自动滚到可见区域。 -->
+                        <Grid Visibility="{Binding IsSymbolsFace, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button x:Name="SymbolCategoryLeftArrow"
+                                    Grid.Column="0"
+                                    Style="{StaticResource CategoryArrowButtonStyle}"
+                                    Click="OnSymbolCategoryPrev"
+                                    ToolTip="上一组分类">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronLeft}" Width="17" Height="17" />
+                            </Button>
+
+                            <ScrollViewer x:Name="SymbolCategoryScroller"
+                                          Grid.Column="1"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Disabled"
+                                          PanningMode="HorizontalOnly"
+                                          IsManipulationEnabled="True"
+                                          ManipulationCompleted="OnSymbolCategoryManipulationCompleted"
+                                          PreviewMouseWheel="OnSymbolCategoryMouseWheel"
+                                          PreviewMouseLeftButtonDown="OnSymbolCategoryDragStart"
+                                          PreviewMouseLeftButtonUp="OnSymbolCategoryDragEnd"
+                                          ScrollChanged="OnSymbolCategoryScrollChanged"
+                                          Focusable="False">
+                                <ItemsControl x:Name="SymbolCategoryItems"
+                                              ItemsSource="{Binding SymbolCategories}"
+                                              Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Style="{StaticResource SymbolCategoryButtonStyle}"
+                                                    Command="{Binding DataContext.SelectSymbolCategoryCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                    CommandParameter="{Binding Index}"
+                                                    Tag="{Binding Index}"
+                                                    Content="{Binding Text}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <Button x:Name="SymbolCategoryRightArrow"
+                                    Grid.Column="2"
+                                    Style="{StaticResource CategoryArrowButtonStyle}"
+                                    Click="OnSymbolCategoryNext"
+                                    ToolTip="下一组分类">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronRight}" Width="17" Height="17" />
+                            </Button>
+                        </Grid>
+
+                        <!-- 普通候选行：编码 / 候选字 / 翻页（非符号面板时显示）。 -->
+                        <Grid Visibility="{Binding IsSymbolsFace, Converter={StaticResource InverseBoolToVisibility}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                Style="{StaticResource PageButtonStyle}"
+                                Command="{Binding PreviousPageCommand}"
+                                IsEnabled="{Binding CanPreviousPage}"
+                                Visibility="{Binding CanPreviousPage, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="上一页（逗号 / ←）">
+                            <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronLeft}" Width="18" Height="18" />
+                        </Button>
+
+                        <!-- 已输入编码独占一列：拼音 dajia / 笔画 123 都完整显示，不被候选格压住。 -->
+                        <Border Grid.Column="1"
+                                Padding="6,0,8,0"
+                                VerticalAlignment="Stretch"
+                                Visibility="{Binding ShowsCodeLine, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding CodeLineText}"
+                                       Foreground="{DynamicResource SubtleForeground}"
+                                       FontSize="16"
+                                       FontWeight="Normal"
+                                       VerticalAlignment="Center"
+                                       ToolTip="{Binding CodeLineText}" />
+                        </Border>
+
+                        <Grid Grid.Column="2" ClipToBounds="True">
+                            <ItemsControl ItemsSource="{Binding Candidates}" Focusable="False"
+                                          HorizontalContentAlignment="Stretch"
+                                          VerticalContentAlignment="Stretch">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="1"
+                                                     Columns="{Binding DataContext.CandidateColumnCount, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource CandidateCellStyle}"
+                                                Command="{Binding DataContext.CommitCandidateCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="{Binding Score, StringFormat='候选 {0} · 得分 {1:0.00}'}">
+                                            <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="1">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock FontSize="16"
+                                                               Foreground="{DynamicResource SubtleForeground}"
+                                                               Margin="1,0,3,0"
+                                                               VerticalAlignment="Center"
+                                                               Text="{Binding Rank, StringFormat='{}{0}. '}" />
+                                                    <TextBlock Text="{Binding Text}" FontSize="38" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Viewbox>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding StatusText}"
+                                       Foreground="{DynamicResource SubtleForeground}"
+                                       FontSize="16"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Margin="8,0"
+                                       TextTrimming="CharacterEllipsis"
+                                       Visibility="{Binding HasCandidates, Converter={StaticResource InverseBoolToVisibility}}" />
+                        </Grid>
+
+                        <!-- 清空 / 展开两个符号按钮：统一 24×24 图标槽位，Path 在同一槽位里居中，
+                             不因 X 与 V 字形本身的高度差显得偏上或偏下。 -->
+                        <StackPanel Grid.Column="3" Orientation="Horizontal"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Style="{StaticResource PageButtonStyle}"
+                                    Command="{Binding ClearCodeCommand}"
+                                    ToolTip="清空笔迹 / 收起候选">
+                                <!-- 按 Lucide 原生 24×24 网格 Fill 渲染（而非 Uniform 自适应 bounds），
+                                     几何笔画 6..18 落在网格正中，符号在按钮里真正居中、不偏下。 -->
+                                <Viewbox Width="22" Height="22" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.CloseCentered}"
+                                          Width="24" Height="24" Stretch="Fill" />
+                                </Viewbox>
+                            </Button>
+                            <Button Style="{StaticResource PageButtonStyle}"
+                                    Command="{Binding ToggleCandidatePanelCommand}"
+                                    IsEnabled="{Binding HasCandidates}"
+                                    ToolTip="展开候选词面板">
+                                <Viewbox Width="22" Height="22" Stretch="Uniform"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronDownCentered}"
+                                          Width="24" Height="24" Stretch="Fill" />
+                                </Viewbox>
+                            </Button>
+                        </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- 画布区：仅手写模式。严格照多文参考图：画布右侧 2 列 × 4 行功能键，
+                     没有底部功能行；「单字」chip 在画布左下角。 -->
+                <Grid Grid.Row="2"
+                      Visibility="{Binding IsHandwritingMode, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 手写画布：不画线框，白色画布与米字格自带边界，避免多余内框。 -->
+                    <Border Grid.Column="0"
+                            CornerRadius="8"
+                            BorderThickness="0"
+                            ClipToBounds="True"
+                            controls:RoundedClip.Radius="8">
+                        <Grid>
+                            <controls:StrokeCanvas x:Name="InkSurface"
+                                                   Strokes="{Binding Strokes}"
+                                                   InkBrush="{DynamicResource InkBrush}"
+                                                   SurfaceBrush="{DynamicResource CanvasBackground}"
+                                                   GuideLineBrush="{DynamicResource CanvasBorder}"
+                                                   BaseThickness="2.4"
+                                                   MaxThickness="7" />
+                            <!-- 未激活水印：仅贴在手写画布中央，不覆盖右侧功能键与键盘区。 -->
+                            <TextBlock Text="轻格手写板 · 欢迎购买授权"
+                                       Panel.ZIndex="2"
+                                       IsHitTestVisible="False"
+                                       FontSize="24"
+                                       FontFamily="Microsoft YaHei UI"
+                                       Foreground="{DynamicResource SubtleForeground}"
+                                       Opacity="0.22"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       TextAlignment="Center"
+                                       Visibility="{Binding IsActivated, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <ToggleButton Style="{StaticResource WritingModeChipStyle}"
+                                          IsChecked="{Binding IsSingleCharacterMode, Mode=OneWay}"
+                                          Command="{Binding ToggleModeCommand}"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Bottom"
+                                          Margin="10"
+                                          ToolTip="切换单字 / 连续书写">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Pencil}" Width="13" Height="13" Margin="0,0,4,0" />
+                                    <TextBlock Text="{Binding WritingModeChipLabel}" />
+                                </StackPanel>
+                            </ToggleButton>
+                        </Grid>
+                    </Border>
+
+                    <!-- 右侧功能栏：两列布局。
+                         第一列 5 键：符号 / ， / 。 / .!12 / 中文·英；
+                         第二列 4 键：删除 / 重写 / 空格 / 回车（回车用回车图标）。 -->
+                    <Grid Grid.Column="1"
+                          Width="{Binding CanvasSidePadWidth}"
+                          Margin="8,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 第一列：5 等分 -->
+                        <Grid Grid.Column="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Button Content="符号" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding ShowSymbolsCommand}" ToolTip="打开标点 / 符号面板" />
+
+                            <Button Grid.Row="1" Content="，" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter="，" ToolTip="上屏全角逗号" />
+
+                            <Button Grid.Row="2" Content="。" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter="。" ToolTip="上屏全角句号" />
+
+                            <Button Grid.Row="3" Content=".!12" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding SelectNumbersCommand}" ToolTip="数字 / 符号键盘" />
+
+                            <Button Grid.Row="4" Content="中文·英" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding ToggleLanguageCommand}" ToolTip="切换中英输入" />
+                        </Grid>
+
+                        <!-- 第二列：4 等分 -->
+                        <Grid Grid.Column="1" Margin="6,0,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Button Style="{StaticResource PadActionKeyStyle}"
+                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Backspace}" Width="20" Height="20" />
+                            </Button>
+
+                            <Button Grid.Row="1" Content="重写" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding ClearCommand}" ToolTip="重写：清空手写板" />
+
+                            <Button Grid.Row="2" Content="空格" Style="{StaticResource PadKeyStyle}"
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter=" " ToolTip="上屏空格" />
+
+                            <Button Grid.Row="3" Style="{StaticResource PadEnterKeyStyle}"
+                                    Command="{Binding PadEnterCommand}" ToolTip="上屏首选候选；没有候选时把回车发给目标窗口（Enter）">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Enter}" Width="20" Height="20" />
+                            </Button>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 语音录音 / 识别中 -->
+                    <Border Grid.ColumnSpan="2"
+                            CornerRadius="8"
+                            Background="{DynamicResource CanvasBackground}"
+                            BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="1.5"
+                            controls:RoundedClip.Radius="8"
+                            Visibility="{Binding IsSpeechActive, Converter={StaticResource BoolToVisibility}}">
+                        <Grid Margin="14">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center">
+                                <Ellipse Width="12" Height="12" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSpeechRecording}" Value="True">
+                                                    <DataTrigger.EnterActions>
+                                                        <BeginStoryboard x:Name="SpeechPulseStory">
+                                                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="1" To="0.2" Duration="0:0:0.6" />
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </DataTrigger.EnterActions>
+                                                    <DataTrigger.ExitActions>
+                                                        <StopStoryboard BeginStoryboardName="SpeechPulseStory" />
+                                                    </DataTrigger.ExitActions>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock Text="{Binding SpeechStatusText}" FontSize="12" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource SubtleForeground}" />
+                            </StackPanel>
+                            <ItemsControl Grid.Row="1" ItemsSource="{Binding SpeechLevels}" Height="44"
+                                          Margin="0,10,0,4" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Rectangle Width="3" Height="{Binding}" Margin="1,0" RadiusX="1.5" RadiusY="1.5"
+                                                   VerticalAlignment="Bottom" Fill="{DynamicResource AccentBrush}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <TextBlock Text="{Binding SpeechPreviewText}" FontSize="17" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource PanelForeground}" />
+                            </ScrollViewer>
+                            <TextBlock Grid.Row="3" Text="Esc 取消录音，不产生任何文本" FontSize="11"
+                                       Margin="0,6,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource SubtleForeground}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 语音结果评审 -->
+                    <Border Grid.ColumnSpan="2"
+                            CornerRadius="8"
+                            Background="{DynamicResource CanvasBackground}"
+                            BorderBrush="{DynamicResource CanvasBorder}"
+                            BorderThickness="1"
+                            controls:RoundedClip.Radius="8"
+                            Visibility="{Binding HasSpeechReview, Converter={StaticResource BoolToVisibility}}">
+                        <Grid Margin="14">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="语音结果：点击上方候选选分句，或直接上屏整段"
+                                       FontSize="12" Foreground="{DynamicResource SubtleForeground}" />
+                            <ScrollViewer Grid.Row="1" Margin="0,8,0,8" VerticalScrollBarVisibility="Auto">
+                                <TextBlock Text="{Binding SpeechReviewText}" FontSize="18" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource PanelForeground}" />
+                            </ScrollViewer>
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="编辑…" Style="{StaticResource ToolButtonStyle}"
+                                        Click="OnEditSpeechReview" ToolTip="在单独窗口中修改语音结果" />
+                                <Button Content="取消" Style="{StaticResource ToolButtonStyle}"
+                                        Command="{Binding CancelSpeechReviewCommand}" ToolTip="丢弃本次语音结果（Esc）" />
+                                <Button Content="上屏" Style="{StaticResource ToolButtonStyle}"
+                                        Command="{Binding CommitSpeechReviewCommand}" ToolTip="把语音结果注入目标窗口" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 虚拟键盘：仅键盘模式。顶栏下面直接就是键盘（多文结构）。
+                     四角与手写画布统一为 8px 圆角并裁剪，避免键盘底板四角露出直角。 -->
+                <!-- 键盘区占满整行：不再额外留 8px 顶部外边距，否则键盘被下推、底部被裁，
+                     造成候选栏与首排按键之间空白偏大、末排贴底，上下间距不一致。
+                     键盘自身 Chrome.Padding 已上下对称留白，去掉此处偏移即可上下均匀。 -->
+                <Border Grid.Row="3"
+                        Margin="0"
+                        CornerRadius="8"
+                        controls:RoundedClip.Radius="8"
+                        Visibility="{Binding ShowsKeyboard, Converter={StaticResource BoolToVisibility}}">
+                    <views:VirtualKeyboard x:Name="VirtualKeyboardPanel"
+                                           Height="{Binding KeyboardPanelHeight}" />
+                </Border>
+
+                <!-- 候选词展开面板：点候选行 ▾ 进入，6×5 网格 + 返回/清空/翻页。 -->
+                <Border Grid.Row="1"
+                        Grid.RowSpan="3"
+                        Panel.ZIndex="5"
+                        Margin="0"
+                        CornerRadius="8"
+                        Background="{DynamicResource PanelBackground}"
+                        Visibility="{Binding IsCandidatePanelOpen, Converter={StaticResource BoolToVisibility}}">
+                    <Grid Margin="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource CanvasBackground}"
+                                BorderBrush="{DynamicResource CanvasBorder}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="2">
+                            <ItemsControl ItemsSource="{Binding CandidatePanelCandidates}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Rows="5" Columns="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource CandidateCellStyle}"
+                                                BorderThickness="1"
+                                                Command="{Binding DataContext.CommitCandidateCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="{Binding Score, StringFormat='候选 {0} · 得分 {1:0.00}'}">
+                                            <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="2">
+                                                <TextBlock Text="{Binding Text}" FontSize="28" VerticalAlignment="Center" />
+                                            </Viewbox>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+
+                        <Grid Grid.Row="1" Margin="0,6,24,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0" Content="返回" Style="{StaticResource ToolButtonStyle}"
+                                    Command="{Binding CloseCandidatePanelCommand}" ToolTip="返回之前的输入面板" />
+                            <Button Grid.Column="1" Content="清空" Style="{StaticResource ToolButtonStyle}"
+                                    Command="{Binding ClearCodeCommand}" ToolTip="清空当前编码" />
+                            <TextBlock Grid.Column="2" Text="{Binding CandidatePanelPageIndicator}"
+                                       Foreground="{DynamicResource SubtleForeground}" FontSize="12"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Grid.Column="3" Style="{StaticResource ToolButtonStyle}"
+                                    Command="{Binding NextCandidatePanelPageCommand}"
+                                    IsEnabled="{Binding CanCandidatePanelNext}" ToolTip="下一页候选">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronsRight}" Width="16" Height="16" />
+                            </Button>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+            </Grid>
+        </Border>
+
+        <!-- 右下角拖拽改版面宽高：放在最外层圆角 Border 之内、内层内容 Border 之外，
+             贴齐窗口真正的外角（不再受内层 10px Padding 内缩影响）。命中区 24×24，
+             居中压在圆角上，透明不遮内容；拖动同时改宽高，按键自动匹配。 -->
+        <Thumb x:Name="ResizeGrip"
+               Width="24" Height="24"
+               Margin="0,0,-2,-2"
+               HorizontalAlignment="Right"
+               VerticalAlignment="Bottom"
+               Cursor="SizeNWSE"
+               Focusable="False"
+               IsTabStop="False"
+               Background="Transparent"
+               DragStarted="OnResizeGripDragStarted"
+               DragDelta="OnResizeGripDragDelta"
+               DragCompleted="OnResizeGripDragCompleted"
+               ToolTip="拖动调整面板大小（按键自动匹配）">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Border Background="Transparent" />
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+        </Grid>
+    </Border>
+</Window>
