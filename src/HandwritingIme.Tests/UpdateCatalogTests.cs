@@ -86,6 +86,29 @@ public class UpdateCatalogTests
     }
 
     [Fact]
+    public void PickRelease_ties_prefer_end_with_real_asset()
+    {
+        var giteeNoAsset = new UpdateRelease("0.1.1", "https://gitee.com/.../setup.exe", null, string.Empty, HasAsset: false);
+        var githubWithAsset = new UpdateRelease("0.1.1", "https://github.com/.../setup.exe", null, string.Empty, HasAsset: true);
+        Assert.Equal("https://github.com/.../setup.exe", UpdateCatalog.PickRelease(giteeNoAsset, githubWithAsset)!.InstallerUrl);
+    }
+
+    [Fact]
+    public void ParseReleaseResponse_marks_no_asset_and_uses_source_fallback()
+    {
+        var giteeJson = """{"tag_name":"v0.1.3","body":"","assets":[]}""";
+        var giteeRelease = UpdateCatalog.ParseReleaseResponse(giteeJson, gitee: true);
+        Assert.NotNull(giteeRelease);
+        Assert.False(giteeRelease!.HasAsset);
+        Assert.Contains("gitee.com", giteeRelease.InstallerUrl!);
+
+        var githubRelease = UpdateCatalog.ParseReleaseResponse(giteeJson, gitee: false);
+        Assert.NotNull(githubRelease);
+        Assert.False(githubRelease!.HasAsset);
+        Assert.Contains("github.com", githubRelease.InstallerUrl!);
+    }
+
+    [Fact]
     public void Evaluate_distinguishes_new_version_up_to_date_and_offline()
     {
         var release = new UpdateRelease(
