@@ -82,6 +82,12 @@ public enum KeyboardKeyAction
     /// 无编码 / 英文模式下由键盘视图回退为 Shift，保留大小写切换能力。
     /// </summary>
     Segment = 14,
+
+    /// <summary>
+    /// 组词：五笔画的一次性分隔符。先把第一段笔画视为第一个字，按一下后继续写第二个字，
+    /// 候选区按两段笔画拼接查词组；上屏或清空后状态自动结束。
+    /// </summary>
+    GroupWord = 15,
 }
 
 /// <summary>

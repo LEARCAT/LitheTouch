@@ -225,7 +225,7 @@ public static class VirtualKeyboardLayouts
     }
 
     /// <summary>
-    /// 五笔画专用键盘：横竖撇点折 + 通配 + 空格 / 退格 / 词组上屏，
+    /// 五笔画专用键盘：横竖撇点折 + 通配 + 空格 / 退格 / 一次性组词分隔符，
     /// 其余空位用常用中文标点补满（，。？！、；：“”‘’（）《》—…～），
     /// 5 行与其他面同高；每行权重合计相同（120），切面时列宽不跳动。
     /// 比例取自参考图：笔画键 2.4 键宽、标点键 2 键宽、底行空格 / 上屏各 4 键宽。
@@ -250,7 +250,7 @@ public static class VirtualKeyboardLayouts
                 Spacer(20),
                 new VirtualKeyboardKey("重输", KeyboardKeyAction.ClearCode, Weight: 28)),
             Row(
-                new VirtualKeyboardKey("组词", KeyboardKeyAction.Enter, Weight: 35, ShowLabel: true),
+                new VirtualKeyboardKey("组词", KeyboardKeyAction.GroupWord, Weight: 35, ShowLabel: true),
                 Punctuation("：", 27),
                 Punctuation("；", 26),
                 Spacer(20),

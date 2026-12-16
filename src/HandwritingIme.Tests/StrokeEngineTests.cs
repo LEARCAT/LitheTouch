@@ -30,6 +30,16 @@ public class StrokeEngineTests
     }
 
     [Fact]
+    public void Query_GroupWordSeparator_JoinsTwoStrokeSegments()
+    {
+        // 「组词」插入的 ' 只用于界面显示分段，查询时被忽略：你好 = 你(3235234) + 好(531521)。
+        var result = CreateEngine().Query("3235234'531521");
+
+        Assert.Equal("3235234531521", result.CodeDisplay);
+        Assert.Equal("你好", result.Candidates[0].Text);
+    }
+
+    [Fact]
     public void Query_Prefix_ReturnsMultipleCandidates()
     {
         var result = CreateEngine().Query("3235");

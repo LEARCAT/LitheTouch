@@ -326,6 +326,7 @@ public partial class VirtualKeyboard : UserControl
             or KeyboardKeyAction.Segment
             or KeyboardKeyAction.ClearCode
             or KeyboardKeyAction.Wildcard
+            or KeyboardKeyAction.GroupWord
             or KeyboardKeyAction.PagePrevious
             or KeyboardKeyAction.PageNext;
 

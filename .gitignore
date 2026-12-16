@@ -18,7 +18,8 @@ coverage*.json
 tools/.cache/
 
 ## Whisper 模型（体积大，不入库；用 tools/fetch-whisper-model.ps1 下载）
-models/
+# 仅忽略仓库根目录的 models/，不要误伤 src/HandwritingIme.Core/Models/ 源码
+/models/
 *.bin
 
 ## 私有授权覆盖：绝不进入公开仓库

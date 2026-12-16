@@ -1354,6 +1354,10 @@ public partial class PadViewModel : ObservableObject
                 // 五笔画通配：0 在现有笔画编码管线里就是通配符。
                 return HandleKey(0x30, control: false, shift);
 
+            case KeyboardKeyAction.GroupWord:
+                // 五笔画「组词」：一次性分隔符，不是回车，也不是可反复开关的模式。
+                return StartStrokeGroupWord();
+
             case KeyboardKeyAction.Text:
                 // 标点键：中文模式输出全角（Text），英文模式输出半角（Ascii），都走现有上屏管线。
                 _ = CommitPunctuationKey(key);
@@ -2173,6 +2177,38 @@ public partial class PadViewModel : ObservableObject
         return false;
     }
 
+    /// <summary>
+    /// 五笔画「组词」键：参考多文输入法的词组键——写完第一个字的前若干笔画后按一下，
+    /// 再写第二个字的笔画，候选区按两段拼接查词组。它是一次性分隔符：上屏 / 清空 / 退格
+    /// 删掉分隔符后即退出，不存在需要再按一次关闭的开关状态。
+    /// </summary>
+    private bool StartStrokeGroupWord()
+    {
+        if (InputMode != InputMode.Stroke)
+        {
+            return false;
+        }
+
+        if (InputCode.Length == 0)
+        {
+            StatusText = "请先写第一个字的笔画，再按组词";
+            return true;
+        }
+
+        if (InputCode.Contains('\''))
+        {
+            StatusText = "已在组词：继续写第二个字，选字或清空后自动结束";
+            return true;
+        }
+
+        InputCode += '\'';
+        RefreshCodeCandidates();
+        StatusText = HasCandidates
+            ? "已分隔：继续写第二个字，选字后自动结束"
+            : "没有匹配的词组，可继续写第二个字或按重输";
+        return true;
+    }
+
     private bool TrySelectCandidateByDigit(int virtualKey)
     {
         if (virtualKey is >= 0x31 and <= 0x39)
@@ -2309,6 +2345,12 @@ public partial class PadViewModel : ObservableObject
 
         var result = _strokeEngine.Query(InputCode, 400);
         CodeDisplay = result.CodeDisplay;
+        // 组词分隔符对查询透明（StrokeEngine.Normalize 会剔除），但编码行要看得见两段边界。
+        if (InputCode.Contains('\''))
+        {
+            CodeDisplay = InputCode;
+        }
+
         _candidatePool.Clear();
         for (var index = 0; index < result.Candidates.Count; index++)
         {

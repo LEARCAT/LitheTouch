@@ -432,6 +432,21 @@ public class VirtualKeyboardLayoutsTests
             new[] { "符号", "中文·英", "空格", ".!12", string.Empty, "回车" },
             page.Rows[3].Keys.Select(key => key.Label));
     }
+
+    [Fact]
+    public void Strokes_GroupWordIsAOneShotSeparatorNotEnter()
+    {
+        var keys = VirtualKeyboardLayouts.BuildStrokes().Rows.SelectMany(row => row.Keys).ToArray();
+
+        // 多文输入法的「词组/组词」是一次性分隔键：不能接到回车上，否则按下就直接上屏首选。
+        var groupWord = Assert.Single(keys, key => key.Label == "组词");
+        Assert.Equal(KeyboardKeyAction.GroupWord, groupWord.Action);
+        Assert.True(groupWord.ShowLabelText);
+
+        // 真正的回车仍在底行最右。
+        var enter = Assert.Single(keys, key => key.Action == KeyboardKeyAction.Enter);
+        Assert.Equal("回车", enter.Label);
+    }
     [Fact]
     public void Symbols_FunctionRowSharesGridColumnWeights()
     {
