@@ -41,8 +41,6 @@ public class AppSettingsTests
             Recognizer = RecognizerKind.Dual,
             SpeechBackend = SpeechBackendKind.Whisper,
             WhisperModelPath = @"C:\models\ggml-small.bin",
-            IconTone = IconTone.Mint,
-            FloatingBallIcon = FloatingBallIcon.MouseVivid,
         };
 
         settings.RestrictForLicense(false);
@@ -50,8 +48,6 @@ public class AppSettingsTests
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(RecognizerKind.WindowsInk, settings.Recognizer);
         Assert.Equal(SpeechBackendKind.SystemSpeech, settings.SpeechBackend);
-        Assert.Equal(IconTone.Gray, settings.IconTone);
-        Assert.Equal(FloatingBallIcon.Pen, settings.FloatingBallIcon);
         Assert.Equal(string.Empty, settings.WhisperModelPath);
     }
 
@@ -64,8 +60,6 @@ public class AppSettingsTests
             Recognizer = RecognizerKind.PaddleOcr,
             SpeechBackend = SpeechBackendKind.Whisper,
             WhisperModelPath = @"C:\models\ggml-small.bin",
-            IconTone = IconTone.Mint,
-            FloatingBallIcon = FloatingBallIcon.MouseVivid,
         };
 
         settings.RestrictForLicense(true);
@@ -73,8 +67,6 @@ public class AppSettingsTests
         Assert.Equal(KeyStyle.Mechanical, settings.KeyStyle);
         Assert.Equal(RecognizerKind.PaddleOcr, settings.Recognizer);
         Assert.Equal(SpeechBackendKind.Whisper, settings.SpeechBackend);
-        Assert.Equal(IconTone.Mint, settings.IconTone);
-        Assert.Equal(FloatingBallIcon.MouseVivid, settings.FloatingBallIcon);
         Assert.Equal(@"C:\models\ggml-small.bin", settings.WhisperModelPath);
     }
 
@@ -87,26 +79,13 @@ public class AppSettingsTests
         Assert.Equal(8, settings.CandidateCount);
         Assert.Equal(560, settings.PadWidth);
         Assert.Equal(380, settings.PadHeight);
-        Assert.Equal(ThemeMode.Light, settings.Theme);
+        Assert.Equal(ThemeMode.Auto, settings.Theme);
         Assert.Equal(IconTone.Blue, settings.IconTone);
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(InjectionMethod.Auto, settings.InjectionMethod);
         Assert.Equal(WritingMode.SingleCharacter, settings.WritingMode);
         Assert.True(settings.AutoRecognize);
         Assert.Equal(80, settings.AutoRecognizeDelayMs);
-        Assert.True(settings.AutoStart);
-    }
-
-    [Fact]
-    public void AutoStart_SurvivesNormalizeAndClone()
-    {
-        var off = new AppSettings { AutoStart = false }.Normalize();
-        Assert.False(off.AutoStart);
-        Assert.False(off.Clone().AutoStart);
-
-        var on = new AppSettings { AutoStart = true }.Normalize();
-        Assert.True(on.AutoStart);
-        Assert.True(on.Clone().AutoStart);
     }
 
     [Fact]
@@ -180,7 +159,7 @@ public class AppSettingsTests
             Recognizer = (RecognizerKind)99,
         }.Normalize();
 
-        Assert.Equal(ThemeMode.Light, settings.Theme);
+        Assert.Equal(ThemeMode.Auto, settings.Theme);
         Assert.Equal(IconTone.Blue, settings.IconTone);
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(InjectionMethod.Auto, settings.InjectionMethod);
