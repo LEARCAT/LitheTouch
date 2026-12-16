@@ -253,7 +253,7 @@ public partial class PadViewModel : ObservableObject
     /// </summary>
     public double PanelWidth => Math.Max(
         320,
-        NmCompat.Clamp(PadWidth, 480, 980) - PadLayoutPlanner.ChromeHeight);
+        Math.Clamp(PadWidth, 480, 980) - PadLayoutPlanner.ChromeHeight);
 
     /// <summary>当前自适应键高（DIP），用于状态提示与预览核对。</summary>
     public double AdaptiveKeySize => VirtualKeyboardLayouts.Measure(
@@ -695,7 +695,7 @@ public partial class PadViewModel : ObservableObject
     /// <summary>该模式下键盘是否展开（手写模式永远不展开）。</summary>
     public static bool ExpandedForMode(InputMode mode, AppSettings settings)
     {
-        NmCompat.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(settings);
 
         return mode switch
         {
@@ -805,7 +805,7 @@ public partial class PadViewModel : ObservableObject
 
     public void ApplySettings(AppSettings settings)
     {
-        NmCompat.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(settings);
 
         WritingMode = settings.WritingMode;
         AutoRecognize = settings.AutoRecognize;
@@ -813,9 +813,9 @@ public partial class PadViewModel : ObservableObject
         PadHeight = settings.PadHeight;
         KeyboardKeySize = settings.KeyboardKeySize;
         PinyinKeyboardLayout = settings.PinyinKeyboardLayout;
-        _pageSize = NmCompat.Clamp(settings.CandidateCount, 1, 20);
+        _pageSize = Math.Clamp(settings.CandidateCount, 1, 20);
         _englishCompletionEnabled = settings.EnglishCompletion;
-        _englishSuggestionCount = NmCompat.Clamp(settings.EnglishSuggestionCount, 1, 20);
+        _englishSuggestionCount = Math.Clamp(settings.EnglishSuggestionCount, 1, 20);
         _englishAutoCorrect = settings.EnglishAutoCorrect;
         _englishSentenceCapitalization = settings.EnglishSentenceCapitalization;
         _englishCase = new EnglishCaseState(_englishSentenceCapitalization);
@@ -840,17 +840,17 @@ public partial class PadViewModel : ObservableObject
     /// </summary>
     public void ApplyVisualPreview(AppSettings settings)
     {
-        NmCompat.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(settings);
 
         // 面板尺寸直接 clamp 赋值（不走 ResizePanel，避免预览期间触发落盘）；
         // 这些字段都是 ObservableProperty，赋值即刷新布局。
-        PadWidth = NmCompat.Clamp(Math.Round(settings.PadWidth),
+        PadWidth = Math.Clamp(Math.Round(settings.PadWidth),
             VirtualKeyboardLayouts.MinimumPanelWidth, VirtualKeyboardLayouts.MaximumPanelWidth);
-        PadHeight = NmCompat.Clamp(Math.Round(settings.PadHeight),
+        PadHeight = Math.Clamp(Math.Round(settings.PadHeight),
             VirtualKeyboardLayouts.MinimumPanelHeight, VirtualKeyboardLayouts.MaximumPanelHeight);
         KeyboardKeySize = settings.KeyboardKeySize;
         PinyinKeyboardLayout = settings.PinyinKeyboardLayout;
-        _pageSize = NmCompat.Clamp(settings.CandidateCount, 1, 20);
+        _pageSize = Math.Clamp(settings.CandidateCount, 1, 20);
 
         // 键盘面可能随布局变化，但保持当前输入模式与编码不变。
         KeyboardFace = FaceForMode(InputMode);
@@ -1050,7 +1050,7 @@ public partial class PadViewModel : ObservableObject
     private void OnSpeechLevelChanged(object? sender, double rms)
     {
         // RMS 映射为 3~40 像素的柱高；sqrt 让轻声也能看到起伏。
-        var height = NmCompat.Clamp(Math.Sqrt(Math.Max(0, rms)) * 60, 3, 40);
+        var height = Math.Clamp(Math.Sqrt(Math.Max(0, rms)) * 60, 3, 40);
         SpeechLevels.Add(height);
 
         while (SpeechLevels.Count > 48)
@@ -1206,7 +1206,7 @@ public partial class PadViewModel : ObservableObject
         CancelRecognition();
         ClearCandidatePool();
         Strokes.Add(stroke);
-        _lastInputTimestampMs = NmCompat.TickCount64;
+        _lastInputTimestampMs = Environment.TickCount64;
         StatusText = AutoRecognize ? "书写完成，正在等待识别…" : "按 Enter 或点“识别”开始识别";
         ScheduleAutoRecognize();
     }
@@ -1553,11 +1553,11 @@ public partial class PadViewModel : ObservableObject
     /// </summary>
     public void ResizePanel(double width, double height, bool persist = true)
     {
-        var nextWidth = NmCompat.Clamp(
+        var nextWidth = Math.Clamp(
             Math.Round(width),
             VirtualKeyboardLayouts.MinimumPanelWidth,
             VirtualKeyboardLayouts.MaximumPanelWidth);
-        var nextHeight = NmCompat.Clamp(
+        var nextHeight = Math.Clamp(
             Math.Round(height),
             VirtualKeyboardLayouts.MinimumPanelHeight,
             VirtualKeyboardLayouts.MaximumPanelHeight);
@@ -2365,7 +2365,7 @@ public partial class PadViewModel : ObservableObject
 
     private void SetPage(int pageIndex, int? pageSize = null)
     {
-        var size = NmCompat.Clamp(pageSize ?? _pageSize, 1, 20);
+        var size = Math.Clamp(pageSize ?? _pageSize, 1, 20);
         var items = CandidatePager.Slice(_candidatePool, pageIndex, size, out var pageCount);
         PageCount = pageCount;
         PageIndex = CandidatePager.ClampPage(pageIndex, pageCount);
@@ -2383,7 +2383,7 @@ public partial class PadViewModel : ObservableObject
     /// <summary>把候选池按 6×5 分页装进展开面板。</summary>
     private void RefreshCandidatePanel()
     {
-        _candidatePanelPage = NmCompat.Clamp(_candidatePanelPage, 0, CandidatePanelPageCount - 1);
+        _candidatePanelPage = Math.Clamp(_candidatePanelPage, 0, CandidatePanelPageCount - 1);
         var items = CandidatePager.Slice(
             _candidatePool,
             _candidatePanelPage,
@@ -2471,7 +2471,7 @@ public partial class PadViewModel : ObservableObject
 
         Strokes.RemoveAt(Strokes.Count - 1);
         ClearCandidatePool();
-        _lastInputTimestampMs = NmCompat.TickCount64;
+        _lastInputTimestampMs = Environment.TickCount64;
         StatusText = "已撤销一笔";
         ScheduleAutoRecognize();
     }
@@ -2556,7 +2556,7 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void SelectSymbolCategory(int index)
     {
-        SymbolPageIndex = NmCompat.Clamp(index, 0, VirtualKeyboardLayouts.SymbolPageCount - 1);
+        SymbolPageIndex = Math.Clamp(index, 0, VirtualKeyboardLayouts.SymbolPageCount - 1);
         SymbolSubPageIndex = 0;
     }
 
@@ -2564,7 +2564,7 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void StepSymbolPage(int delta)
     {
-        SymbolSubPageIndex = NmCompat.Clamp(
+        SymbolSubPageIndex = Math.Clamp(
             SymbolSubPageIndex + delta,
             0,
             VirtualKeyboardLayouts.SymbolPageCountOf(SymbolPageIndex) - 1);
@@ -2609,6 +2609,8 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void ClearCode()
     {
+        // 候选行 X 与候选面板「清空」都应同时清掉笔迹和已输入编码。
+        ClearStrokesInternal();
         ClearCodeInternal();
         StatusText = StatusMessageForMode();
         IsCandidatePanelOpen = false;
@@ -2952,8 +2954,8 @@ public partial class PadViewModel : ObservableObject
 
         try
         {
-            // Tablet PC 的 RecognizerContext 是 STA COM 对象，识别留在 UI 线程执行；
-            // 主程序侧的 await 仍保留取消/防抖语义，备用 OCR 后端才可能真正切到线程池。
+            // WinRT 的 InkRecognizerContainer 绑定创建它的线程，不能直接甩到后台线程；
+            // 识别本身是异步的（自带线程），这里已把唯一的重活（全量重建笔迹容器）改成增量追加。
             var result = await _recognizer.RecognizeAsync(request, token);
 
             if (token.IsCancellationRequested || !_recognitionThrottle.IsCurrent(ticket))
@@ -3080,15 +3082,18 @@ public partial class PadViewModel : ObservableObject
         }
 
         _autoRecognizeTimer.Interval = TimeSpan.FromMilliseconds(
-            NmCompat.Clamp(_settingsAccessor().AutoRecognizeDelayMs, 40, 5000));
+            Math.Clamp(_settingsAccessor().AutoRecognizeDelayMs, 40, 5000));
         _autoRecognizeTimer.Start();
     }
 
     /// <summary>
     /// 作废当前识别。关键：只 Cancel，绝不在这里 Dispose CTS。
     ///
-    /// 之前的实现在 Cancel() 后立刻 Dispose()，而 token 已经传给识别任务并在异步
-    /// 进行中持有。旧识别完成/取消时访问已释放 CTS 的回调注册可能触发难以捕获的异常。
+    /// 之前的实现在 Cancel() 后立刻 Dispose()，而 token 已经传给 WinRT 的
+    /// RecognizeAsync(...).AsTask(token) 并在异步进行中持有。旧识别完成/取消时，
+    /// WinRT 的 continuation 会访问这个已释放 CTS 的回调注册，触发 native 层
+    /// ExecutionEngineException（0x80131506），.NET 的 try/catch 与全局异常处理器
+    /// 都拦不住，进程直接消失——这就是"手写/识别时闪退、error.log 无记录"的根因。
     ///
     /// CTS 是轻量对象：取消后不再被新识别引用，交给 GC 回收即可；旧任务在它的
     /// finally 里若发现代号已变也不会复位状态。这样既安全又无需复杂的引用计数。
@@ -3107,7 +3112,7 @@ public partial class PadViewModel : ObservableObject
 
         try
         {
-            // 只发出取消信号，不 Dispose —— token 仍可能被在途识别任务持有。
+            // 只发出取消信号，不 Dispose —— token 仍在被 WinRT 异步操作使用。
             cts.Cancel();
         }
         catch (ObjectDisposedException)
@@ -3131,7 +3136,7 @@ public partial class PadViewModel : ObservableObject
             return;
         }
 
-        var now = NmCompat.TickCount64;
+        var now = Environment.TickCount64;
         if (!_recognitionThrottle.ShouldTrigger(_lastInputTimestampMs, now))
         {
             // 还在防抖窗口内：补足剩余时间再触发，连续书写时只识别最后一段。
