@@ -87,16 +87,13 @@ public partial class SettingsViewModel : ObservableObject
         _floatingBallOpacity = settings.FloatingBallOpacity;
         _floatingBallScale = settings.FloatingBallScale;
         _floatingBallShape = settings.FloatingBallShape;
-        _floatingBallIcon = settings.FloatingBallIcon;
         _showTrayIcon = settings.ShowTrayIcon;
         _autoPopupOnEditText = settings.AutoPopupOnEditText;
-        _autoStart = settings.AutoStart;
         _autoPopupOnMouseClick = settings.AutoPopupOnMouseClick;
         _autoPopupOnTouchClick = settings.AutoPopupOnTouchClick;
         _autoPopupOnCaret = settings.AutoPopupOnCaret;
         _autoPopupOnFocus = settings.AutoPopupOnFocus;
         _hideOnFocusLeave = settings.HideOnFocusLeave;
-        _showPadAtClickPosition = settings.ShowPadAtClickPosition;
         _showModeBar = settings.ShowModeBar;
         _logRecognitionTiming = settings.LogRecognitionTiming;
 
@@ -119,7 +116,7 @@ public partial class SettingsViewModel : ObservableObject
         nameof(PinyinKeyboardLayout),
         nameof(ShowModeBar), nameof(CandidateCount),
         nameof(ShowFloatingBall), nameof(LockFloatingBall),
-        nameof(FloatingBallOpacity), nameof(FloatingBallScale), nameof(FloatingBallShape), nameof(FloatingBallIcon), nameof(ShowTrayIcon),
+        nameof(FloatingBallOpacity), nameof(FloatingBallScale), nameof(FloatingBallShape), nameof(ShowTrayIcon),
     };
 
     private void OnVisualPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -136,10 +133,10 @@ public partial class SettingsViewModel : ObservableObject
     {
         new Choice<ThemeMode>(ThemeMode.Light, "浅色"),
         new Choice<ThemeMode>(ThemeMode.Dark, "深色"),
-        new Choice<ThemeMode>(ThemeMode.Auto, "自动（跟随键盘风格）"),
+        new Choice<ThemeMode>(ThemeMode.Auto, "自动"),
     };
 
-    private static readonly IReadOnlyList<Choice<IconTone>> AllIconToneOptions = new[]
+    public IReadOnlyList<Choice<IconTone>> IconToneOptions { get; } = new[]
     {
         new Choice<IconTone>(IconTone.Blue, "蔚蓝"),
         new Choice<IconTone>(IconTone.Mint, "青绿"),
@@ -152,17 +149,7 @@ public partial class SettingsViewModel : ObservableObject
         new Choice<IconTone>(IconTone.Pink, "玫红"),
         new Choice<IconTone>(IconTone.Gold, "琥珀"),
         new Choice<IconTone>(IconTone.Gray, "石墨"),
-        new Choice<IconTone>(IconTone.InkBlack, "墨黑"),
     };
-
-    private static readonly IReadOnlyList<Choice<IconTone>> FreeIconToneOptions = new[]
-    {
-        new Choice<IconTone>(IconTone.Gray, "石墨"),
-    };
-
-    /// <summary>未授权时仅开放石墨配色；授权后开放全部 12 种。</summary>
-    public IReadOnlyList<Choice<IconTone>> IconToneOptions
-        => IsActivated ? AllIconToneOptions : FreeIconToneOptions;
 
     public IReadOnlyList<Choice<KeyStyle>> KeyStyleOptions { get; } = new[]
     {
@@ -381,7 +368,7 @@ public partial class SettingsViewModel : ObservableObject
         get => Math.Round((1d - FloatingBallOpacity) * 100d, 0);
         set
         {
-            var clamped = NmCompat.Clamp(value, 0d, 80d);
+            var clamped = Math.Clamp(value, 0d, 80d);
             var opacity = Math.Round(1d - clamped / 100d, 2);
             if (Math.Abs(FloatingBallOpacity - opacity) > 0.0001)
             {
@@ -409,32 +396,10 @@ public partial class SettingsViewModel : ObservableObject
     };
 
     [ObservableProperty]
-    private FloatingBallIcon _floatingBallIcon;
-
-    private static readonly IReadOnlyList<Choice<FloatingBallIcon>> AllFloatingBallIconOptions = new[]
-    {
-        new Choice<FloatingBallIcon>(FloatingBallIcon.Pen, "手写笔"),
-        new Choice<FloatingBallIcon>(FloatingBallIcon.Mouse, "深灰鼠标"),
-        new Choice<FloatingBallIcon>(FloatingBallIcon.MouseVivid, "多彩鼠标"),
-    };
-
-    private static readonly IReadOnlyList<Choice<FloatingBallIcon>> FreeFloatingBallIconOptions = new[]
-    {
-        new Choice<FloatingBallIcon>(FloatingBallIcon.Pen, "手写笔"),
-    };
-
-    /// <summary>未授权时仅开放手写笔图案；授权后开放全部三种。</summary>
-    public IReadOnlyList<Choice<FloatingBallIcon>> FloatingBallIconOptions
-        => IsActivated ? AllFloatingBallIconOptions : FreeFloatingBallIconOptions;
-
-    [ObservableProperty]
     private bool _showTrayIcon;
 
     [ObservableProperty]
     private bool _autoPopupOnEditText;
-
-    [ObservableProperty]
-    private bool _autoStart;
 
     [ObservableProperty]
     private bool _autoPopupOnMouseClick;
@@ -450,9 +415,6 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _hideOnFocusLeave;
-
-    [ObservableProperty]
-    private bool _showPadAtClickPosition;
 
     [ObservableProperty]
     private bool _showModeBar;
@@ -482,65 +444,38 @@ public partial class SettingsViewModel : ObservableObject
 
     public string LicenseAgreementText => LicenseAgreement.LoadText();
 
-    /// <summary>授权类型（年费版 / 终身版），未激活时为短横线。</summary>
+    /// <summary>授权类型（购买 / 赠送），未激活时为短横线。</summary>
     public string LicenseTypeDisplay => _licenseService?.LicenseType ?? "—";
 
     /// <summary>授权签发日期（yyyy-MM-dd），未激活时为空。</summary>
     public string LicenseIssuedAt => _licenseService?.LicenseIssuedAt ?? string.Empty;
 
-    /// <summary>年费版到期日期（yyyy-MM-dd），终身版为空。</summary>
-    public string LicenseExpiresAt => _licenseService?.LicenseExpiresAt ?? string.Empty;
-
     /// <summary>当前生效的授权码原文，未激活时为空。</summary>
     public string? ActivatedCode => _licenseService?.ActivatedCode;
 
-    /// <summary>当前是否为年费版授权（决定是否显示升级终身版入口）。</summary>
-    public bool IsAnnualLicense => _licenseService?.IsAnnualLicense ?? false;
-
-    /// <summary>激活成功后的提示横幅文案（含类型、签发日与到期日），未激活时为空。</summary>
-    public string LicenseSuccessBanner
-    {
-        get
-        {
-            if (!IsActivated || string.IsNullOrWhiteSpace(LicenseIssuedAt))
-            {
-                return string.Empty;
-            }
-
-            var expiry = string.IsNullOrWhiteSpace(LicenseExpiresAt)
-                ? string.Empty
-                : $" · 到期 {LicenseExpiresAt}";
-            return $"已授权 · {LicenseTypeDisplay} · {LicenseIssuedAt}{expiry}";
-        }
-    }
+    /// <summary>激活成功后的提示横幅文案（含类型与日期），未激活时为空。</summary>
+    public string LicenseSuccessBanner => IsActivated && !string.IsNullOrWhiteSpace(LicenseIssuedAt)
+        ? $"已授权 · {LicenseTypeDisplay} · {LicenseIssuedAt}"
+        : string.Empty;
 
     /// <summary>激活状态变化后刷新授权相关的选项列表与提示。</summary>
     partial void OnIsActivatedChanged(bool value)
     {
         OnPropertyChanged(nameof(RecognizerOptions));
         OnPropertyChanged(nameof(SpeechBackendOptions));
-        OnPropertyChanged(nameof(IconToneOptions));
-        OnPropertyChanged(nameof(FloatingBallIconOptions));
         OnPropertyChanged(nameof(KeyStyleLicenseHint));
-        OnPropertyChanged(nameof(IconToneLicenseHint));
         OnPropertyChanged(nameof(RecognizerLicenseHint));
         OnPropertyChanged(nameof(SpeechBackendLicenseHint));
         OnPropertyChanged(nameof(WhisperLicenseHint));
         OnPropertyChanged(nameof(LicenseTypeDisplay));
         OnPropertyChanged(nameof(LicenseIssuedAt));
-        OnPropertyChanged(nameof(LicenseExpiresAt));
         OnPropertyChanged(nameof(ActivatedCode));
-        OnPropertyChanged(nameof(IsAnnualLicense));
         OnPropertyChanged(nameof(LicenseSuccessBanner));
     }
 
     public string KeyStyleLicenseHint => IsActivated
         ? "已授权：可选并保存全部键盘风格。"
         : "轻格经典为默认风格；其他风格可实时预览，保存需软件授权。";
-
-    public string IconToneLicenseHint => IsActivated
-        ? "已授权：可选并保存全部图标配色与图案。"
-        : "未授权仅支持石墨配色与手写笔图案；其他需软件授权后开放。";
 
     public string RecognizerLicenseHint => IsActivated
         ? "已授权：可选 Windows Ink、PaddleOCR、双引擎等后端。"
@@ -594,79 +529,19 @@ public partial class SettingsViewModel : ObservableObject
         {
             var licenseType = result.Type ?? "—";
             var issuedAt = result.IssuedAt ?? string.Empty;
-            var expiresAt = result.ExpiresAt ?? string.Empty;
-            var expiryText = string.IsNullOrWhiteSpace(expiresAt) ? string.Empty : $"　到期日期：{expiresAt}";
             LicenseStatusMessage = string.IsNullOrWhiteSpace(issuedAt)
-                ? $"授权成功，感谢支持！授权类型：{licenseType}{expiryText}"
-                : $"授权成功，感谢支持！授权类型：{licenseType}　授权日期：{issuedAt}{expiryText}";
+                ? $"授权成功，感谢支持！授权类型：{licenseType}"
+                : $"授权成功，感谢支持！授权类型：{licenseType}　授权日期：{issuedAt}";
             // 生效后把输入框回填为实际生效的码，避免出现"框里的码"与"已生效的码"不一致。
             LicenseCodeInput = _licenseService.ActivatedCode ?? LicenseCodeInput;
             LicenseAgreementAccepted = true;
             IsActivated = true;
-            RefreshLicenseDisplay();
             LicenseChanged?.Invoke(this, true);
         }
         else
         {
             LicenseStatusMessage = result.Message;
         }
-    }
-
-    /// <summary>
-    /// 年费版升级终身版：本质是用终身码覆盖本地年费码（LicenseService.Activate 会覆盖写入）。
-    /// 与首次激活共用同一验签链路，只是文案与入口独立，避免年费用户误以为需要先卸载旧码。
-    /// </summary>
-    [RelayCommand]
-    private void UpgradeLicense()
-    {
-        if (_licenseService is null)
-        {
-            LicenseStatusMessage = "授权服务不可用";
-            return;
-        }
-
-        var submitted = LicenseCodeInput?.Trim() ?? string.Empty;
-        if (submitted.Length == 0)
-        {
-            LicenseStatusMessage = "请先把作者重新签发的终身版激活码粘贴到上方输入框";
-            return;
-        }
-
-        // 年费码仍回填在输入框里；若原样提交，给出明确提示而不是静默重激活年费。
-        if (string.Equals(submitted, _licenseService.ActivatedCode, StringComparison.OrdinalIgnoreCase))
-        {
-            LicenseStatusMessage = "当前输入框仍是年费版激活码，请替换为升级后的终身版激活码";
-            return;
-        }
-
-        var result = _licenseService.Activate(submitted);
-        if (result.IsValid)
-        {
-            var issuedAt = result.IssuedAt ?? string.Empty;
-            LicenseStatusMessage = string.IsNullOrWhiteSpace(issuedAt)
-                ? "升级成功，感谢支持！已升级为终身版授权"
-                : $"升级成功，感谢支持！已升级为终身版　授权日期：{issuedAt}";
-            LicenseCodeInput = _licenseService.ActivatedCode ?? LicenseCodeInput;
-            LicenseAgreementAccepted = true;
-            IsActivated = true;
-            RefreshLicenseDisplay();
-            LicenseChanged?.Invoke(this, true);
-        }
-        else
-        {
-            LicenseStatusMessage = result.Message;
-        }
-    }
-
-    /// <summary>授权状态未变但类型/日期可能变化时，手动刷新授权相关的展示属性。</summary>
-    private void RefreshLicenseDisplay()
-    {
-        OnPropertyChanged(nameof(LicenseTypeDisplay));
-        OnPropertyChanged(nameof(LicenseIssuedAt));
-        OnPropertyChanged(nameof(LicenseExpiresAt));
-        OnPropertyChanged(nameof(ActivatedCode));
-        OnPropertyChanged(nameof(IsAnnualLicense));
-        OnPropertyChanged(nameof(LicenseSuccessBanner));
     }
 
     [RelayCommand]
@@ -695,14 +570,12 @@ public partial class SettingsViewModel : ObservableObject
             KeyStyle != KeyStyle.Classic
             || Recognizer != RecognizerKind.WindowsInk
             || SpeechBackend != SpeechBackendKind.SystemSpeech
-            || IconTone != IconTone.Gray
-            || FloatingBallIcon != FloatingBallIcon.Pen
             || !string.IsNullOrWhiteSpace(WhisperModelPath));
 
-        // 未授权时，非默认键盘风格 / 识别后端 / 图标配色图案 / Whisper 配置只看预览，不落盘。
+        // 未授权时，非轻格经典 / 非 Windows Ink / Whisper 配置只看预览，不落盘。
         updated.RestrictForLicense(IsActivated);
         ErrorMessage = hasPremiumSelection
-            ? "已保存免费可用配置；其他键盘风格、识别后端、图标配色图案与 Whisper 模型需软件授权后才能保存。"
+            ? "已保存免费可用配置；其他键盘风格、识别后端与 Whisper 模型需软件授权后才能保存。"
             : null;
 
         if (!IsActivated)
@@ -710,8 +583,6 @@ public partial class SettingsViewModel : ObservableObject
             KeyStyle = updated.KeyStyle;
             Recognizer = updated.Recognizer;
             SpeechBackend = updated.SpeechBackend;
-            IconTone = updated.IconTone;
-            FloatingBallIcon = updated.FloatingBallIcon;
             WhisperModelPath = updated.WhisperModelPath;
         }
 
@@ -767,16 +638,13 @@ public partial class SettingsViewModel : ObservableObject
         updated.FloatingBallOpacity = FloatingBallOpacity;
         updated.FloatingBallScale = FloatingBallScale;
         updated.FloatingBallShape = FloatingBallShape;
-        updated.FloatingBallIcon = FloatingBallIcon;
         updated.ShowTrayIcon = ShowTrayIcon;
         updated.AutoPopupOnEditText = AutoPopupOnEditText;
-        updated.AutoStart = AutoStart;
         updated.AutoPopupOnMouseClick = AutoPopupOnMouseClick;
         updated.AutoPopupOnTouchClick = AutoPopupOnTouchClick;
         updated.AutoPopupOnCaret = AutoPopupOnCaret;
         updated.AutoPopupOnFocus = AutoPopupOnFocus;
         updated.HideOnFocusLeave = HideOnFocusLeave;
-        updated.ShowPadAtClickPosition = ShowPadAtClickPosition;
         updated.ShowModeBar = ShowModeBar;
         updated.LogRecognitionTiming = LogRecognitionTiming;
 
@@ -939,7 +807,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void SetHotkey(HotkeyGesture gesture)
     {
-        NmCompat.ThrowIfNull(gesture);
+        ArgumentNullException.ThrowIfNull(gesture);
 
         HotkeyText = HotkeyParser.Format(gesture);
         ErrorMessage = null;
@@ -947,7 +815,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void SetModeHotkey(HotkeyGesture gesture)
     {
-        NmCompat.ThrowIfNull(gesture);
+        ArgumentNullException.ThrowIfNull(gesture);
 
         ModeHotkeyText = HotkeyParser.Format(gesture);
         ErrorMessage = null;
