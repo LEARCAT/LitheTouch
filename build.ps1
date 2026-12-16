@@ -1,12 +1,15 @@
 ﻿<#
 .SYNOPSIS
-    构建轻格手写 LitheTouch（.NET Framework 4.8，支持 Windows 7 SP1 及以上）。
+    构建轻格手写 LitheTouch 社区版（.NET Framework 4.8，支持 Windows 7 SP1 及以上）。
 
 .DESCRIPTION
     1. 校验 .NET SDK（仅用于编译，目标框架是 net48）
     2. dotnet restore
     3. dotnet test（纯逻辑单元测试）
-    4. dotnet publish 生成主程序与 TSF 组件
+    4. dotnet publish 生成主程序
+
+    手写识别统一用系统 Tablet PC 识别器（Microsoft.Ink），不依赖 WinRT Windows Ink。
+    社区版授权为未激活桩，不含私有验签链。
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -34,8 +37,6 @@ Set-StrictMode -Version Latest
 $solution = Join-Path $PSScriptRoot 'HandwritingIme.sln'
 $appProject = Join-Path $PSScriptRoot 'src\HandwritingIme.App\HandwritingIme.App.csproj'
 $testProject = Join-Path $PSScriptRoot 'src\HandwritingIme.Tests\HandwritingIme.Tests.csproj'
-$tsfProject = Join-Path $PSScriptRoot 'src\HandwritingIme.Tsf\HandwritingIme.Tsf.csproj'
-$tsfRegisterProject = Join-Path $PSScriptRoot 'src\HandwritingIme.Tsf.Register\HandwritingIme.Tsf.Register.csproj'
 
 function Write-Step([string]$text) {
     Write-Host ''
@@ -80,8 +81,6 @@ if (-not $SkipTests) {
 
 Write-Step "发布主程序（net48 / $Configuration）"
 
-# 不清空整个发布目录：publish 会覆盖同名文件，逐文件覆盖既能保持干净构建结果，
-# 又避免一次删除几十个文件触发环境的批量删除保护。旧版遗留在目录里的文件请手工清理。
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 
 $publishArgs = @(
@@ -106,7 +105,7 @@ if (-not (Test-Path $exe)) { throw "发布成功但未找到 $exe" }
 $brandedExe = Join-Path $OutputDir 'LitheTouch.exe'
 Copy-Item -Path $exe -Destination $brandedExe -Force
 
-# 官方交付名与内部程序集名不同时，配置文件也要跟着改名，否则运行时读不到绑定重定向。
+# 配置文件也要跟着改名，否则运行时读不到绑定重定向。
 $exeConfig = Join-Path $OutputDir 'HandwritingIme.exe.config'
 $brandedConfig = Join-Path $OutputDir 'LitheTouch.exe.config'
 if (Test-Path $exeConfig) {
@@ -120,25 +119,8 @@ if (-not (Test-Path (Join-Path $OutputDir 'Microsoft.Ink.dll'))) {
     throw '发布目录缺少 Microsoft.Ink.dll，Tablet PC 手写识别将不可用'
 }
 
-Write-Step "发布 TSF 组件（net48 / $Configuration）"
-$tsfDir = Join-Path $OutputDir 'tsf'
-if (Test-Path $tsfDir) {
-    Remove-Item $tsfDir -Recurse -Force
-}
-New-Item -ItemType Directory -Path $tsfDir | Out-Null
-
-& $dotnet publish $tsfProject -c $Configuration -o $tsfDir -p:DebugType=None
-if ($LASTEXITCODE -ne 0) { throw 'TSF 组件发布失败' }
-
-& $dotnet publish $tsfRegisterProject -c $Configuration -o $tsfDir -p:DebugType=None
-if ($LASTEXITCODE -ne 0) { throw 'TSF 注册工具发布失败' }
-
-$tsfAssembly = Join-Path $tsfDir 'HandwritingIme.Tsf.dll'
-if (-not (Test-Path $tsfAssembly)) { throw "TSF 发布成功但未找到 $tsfAssembly" }
-
 Write-Step '完成'
 Write-Host "输出：$brandedExe（$sizeMb MB）" -ForegroundColor Green
-Write-Host "TSF 组件：$tsfDir" -ForegroundColor Green
 Write-Host '目标系统：Windows 7 SP1 及以上（需已安装 .NET Framework 4.8）。'
 Write-Host '手写识别统一使用系统 Tablet PC 识别器，无需 Windows Ink / WinRT。'
-Write-Host '安装 TSF 组件：以管理员身份运行 tsf\LitheTouchTsfRegister.exe register。'
+Write-Host '首次运行若提示缺少手写识别组件，请按 README 安装中文手写识别器。'
