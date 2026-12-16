@@ -88,6 +88,8 @@ public class UpdateCatalogTests
     [Fact]
     public void PickRelease_ties_prefer_end_with_real_asset()
     {
+        // Gitee 只能探测到版本、无法用 API 上传附件；GitHub 带真实安装包。
+        // 版本相同时必须选 GitHub，否则会下载到不存在的 Gitee 标准地址。
         var giteeNoAsset = new UpdateRelease("0.1.1", "https://gitee.com/.../setup.exe", null, string.Empty, HasAsset: false);
         var githubWithAsset = new UpdateRelease("0.1.1", "https://github.com/.../setup.exe", null, string.Empty, HasAsset: true);
         Assert.Equal("https://github.com/.../setup.exe", UpdateCatalog.PickRelease(giteeNoAsset, githubWithAsset)!.InstallerUrl);
