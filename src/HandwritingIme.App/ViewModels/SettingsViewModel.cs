@@ -368,7 +368,7 @@ public partial class SettingsViewModel : ObservableObject
         get => Math.Round((1d - FloatingBallOpacity) * 100d, 0);
         set
         {
-            var clamped = Math.Clamp(value, 0d, 80d);
+            var clamped = NmCompat.Clamp(value, 0d, 80d);
             var opacity = Math.Round(1d - clamped / 100d, 2);
             if (Math.Abs(FloatingBallOpacity - opacity) > 0.0001)
             {
@@ -807,7 +807,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void SetHotkey(HotkeyGesture gesture)
     {
-        ArgumentNullException.ThrowIfNull(gesture);
+        NmCompat.ThrowIfNull(gesture);
 
         HotkeyText = HotkeyParser.Format(gesture);
         ErrorMessage = null;
@@ -815,7 +815,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public void SetModeHotkey(HotkeyGesture gesture)
     {
-        ArgumentNullException.ThrowIfNull(gesture);
+        NmCompat.ThrowIfNull(gesture);
 
         ModeHotkeyText = HotkeyParser.Format(gesture);
         ErrorMessage = null;
