@@ -32,7 +32,7 @@ public sealed record UpdateCheckResult(
 /// </summary>
 public static class UpdateCatalog
 {
-    public const string GiteeRepo = "learcat/lithetouch";
+    public const string GiteeRepo = "learcat/LitheTouch";
     public const string GitHubRepo = "LEARCAT/LitheTouch";
 
     public const string UpToDatePrefix = "已是最新版本";
