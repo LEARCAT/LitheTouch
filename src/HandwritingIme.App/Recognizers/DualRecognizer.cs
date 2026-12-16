@@ -29,8 +29,8 @@ public sealed class DualRecognizer : IRecognizer
 
     public async Task<RecognizerAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken = default)
     {
-        // 与 RecognizeAsync 同理：Tablet PC 的 Recognizers / Recognizer 是 STA COM 对象，
-        // 必须留在 UI STA 线程，不能用 ConfigureAwait(false)。
+        // 与 RecognizeAsync 同理：Windows Ink 的可用性探测会调用 WinRT 的 GetRecognizers /
+        // SetDefaultRecognizer，必须留在 UI STA 线程，不能用 ConfigureAwait(false)。
         var primary = await _primary.CheckAvailabilityAsync(cancellationToken);
         var secondary = await _secondary.CheckAvailabilityAsync(cancellationToken).ConfigureAwait(false);
 
@@ -66,10 +66,13 @@ public sealed class DualRecognizer : IRecognizer
         //    早期版本每次都并行跑 PaddleOCR 再合并候选，既拖慢速度，又会让通用 OCR 的误识别
         //    挤掉正确的 Ink 候选，这正是用户反馈「识别效率/质量下降」的根因。
         //
-        //    关键：这里绝不能用 ConfigureAwait(false)。Tablet PC 的 Ink / RecognizerContext
-        //    是 STA COM 对象，绑定在创建它们的 UI 线程上；一旦 continuation 被切到线程池，
-        //    跨线程调用会触发 RPC_E_WRONG_THREAD。识别由 UI 线程的定时器/按钮发起，
-        //    await 时自然捕获 UI 同步上下文，全程留在 UI 线程即可。
+        //    关键：这里绝不能用 ConfigureAwait(false)。WindowsInkRecognizer 内部的
+        //    InkRecognizerContainer / InkStrokeBuilder 是 CsWinRT 投影的 COM 对象，绑定在
+        //    创建它们的 UI STA 线程上；一旦 continuation 被切到线程池线程，跨线程调用这些
+        //    对象会触发 native 层 ExecutionEngineException（退出码 0x80131506），.NET 的
+        //    try/catch 与全局异常处理器都拦不住，表现就是“手写/识别时闪退”、error.log 无记录。
+        //    识别由 UI 线程的自动识别定时器/按钮发起，await 时自然捕获 UI 的同步上下文，
+        //    全程留在 UI 线程即可避开该崩溃。
         var primary = await _primary.RecognizeAsync(request, cancellationToken);
         if (primary.HasCandidates)
         {
