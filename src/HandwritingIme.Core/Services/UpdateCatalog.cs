@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace HandwritingIme.Core.Services;
 
 /// <summary>远端 Release 中的安装包信息。Version 为去掉 v 前缀的纯三段版本号。</summary>
-/// <param name="HasAsset">Release 是否附带真实安装包附件；仅探测到版本、无附件时为 false。</param>
+/// <param name="HasAsset">Release 是否附带了真实安装包附件；仅版本探测到、无附件时为 false。</param>
 public sealed record UpdateRelease(
     string Version,
     string? InstallerUrl,
@@ -62,7 +62,7 @@ public static class UpdateCatalog
         var numbers = new int[3];
         for (var i = 0; i < 3; i++)
         {
-            var digits = new string(parts[i].TakeWhile(char.IsAsciiDigit).ToArray());
+            var digits = new string(parts[i].TakeWhile(NmCompat.IsAsciiDigit).ToArray());
             if (!int.TryParse(digits, out numbers[i]))
             {
                 return null;
@@ -80,7 +80,7 @@ public static class UpdateCatalog
     }
 
     /// <summary>
-    /// 两端 Release 取较高版本；版本相同时优先带真实安装包附件的一端，
+    /// 两端 Release 取较高版本；版本相同时优先「带真实安装包附件」的一端，
     /// 避免 Gitee 仅有版本探测（无附件）却盖住 GitHub 上真正可下载的包。
     /// </summary>
     public static UpdateRelease? PickRelease(UpdateRelease? gitee, UpdateRelease? github)
@@ -105,6 +105,7 @@ public static class UpdateCatalog
         }
         else if (!gitee.HasAsset && github.HasAsset)
         {
+            // 版本相同但 Gitee 只有版本探测、GitHub 有真实附件时，选 GitHub。
             primary = github; fallback = gitee;
         }
         else
@@ -112,6 +113,7 @@ public static class UpdateCatalog
             primary = gitee; fallback = github;
         }
 
+        // 选中端缺下载地址时用另一端补齐。
         if (primary.InstallerUrl is null && fallback.InstallerUrl is not null)
         {
             return new UpdateRelease(
@@ -125,7 +127,7 @@ public static class UpdateCatalog
     }
 
     /// <summary>从 Gitee / GitHub 的 releases/latest JSON 解析安装包与更新说明。</summary>
-    /// <param name="gitee">来源端：影响无附件时标准下载地址的兜底仓库。</param>
+    /// <param name="gitee">来源端：影响无附件时的标准下载地址兜底（Gitee / GitHub 仓库不同）。</param>
     public static UpdateRelease? ParseReleaseResponse(string? json, bool gitee = true)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -245,7 +247,7 @@ public static class UpdateCatalog
             .Where(line => line.Length > 0)
             .ToArray();
 
-        var brief = lines.FirstOrDefault(line => line.StartsWith('-') || line.StartsWith('*'))
+        var brief = lines.FirstOrDefault(line => line.StartsWith("-") || line.StartsWith("*"))
                     ?? lines.FirstOrDefault(line => !line.Contains("LitheTouch", StringComparison.OrdinalIgnoreCase))
                     ?? string.Empty;
 
