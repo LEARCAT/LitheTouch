@@ -469,7 +469,9 @@ public static class VirtualKeyboardLayouts
     /// 不再跟档位走，保证窗口放大时字一起放大。
     /// </summary>
     public static double LabelFontSize(double keySize)
-        => NmCompat.Clamp(Math.Round(keySize * 0.33, 1), 13, 26);
+        // 下限从固定 13 降到 10：窄面板 / 小键帽时让字号随键高平滑缩小，
+        // 避免两行标签（笔画的「一/横」等）挤在键帽里被裁切。宽面板仍是 0.33 倍、上限 26。
+        => NmCompat.Clamp(Math.Round(keySize * 0.33, 1), 10, 26);
 
     /// <summary>按键副标签（T9 的 abc、笔画的横竖撇点折、通配 / 词组）字号。</summary>
     public static double SecondaryFontSize(double keySize) => Math.Round(LabelFontSize(keySize) * 0.72, 1);

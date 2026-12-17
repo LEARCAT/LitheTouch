@@ -37,6 +37,13 @@ public partial class App : Application
     private HotkeyService? _modeHotkey;
     private KeyboardHook? _keyboardHook;
     private MouseClickHook? _mouseClickHook;
+
+    // 收起抑制：手指/鼠标正按在面板内，或刚成功上屏后的静默期，焦点 watcher 不收起面板。
+    private int _padInteractDepth;
+    private long _padInteractAt;
+    private const int CommitHideQuietMs = 900;
+    private const int PadInteractMaxMs = 3000;
+
     private TextCommitService _commitService = null!;
     private IRecognizer _recognizer = null!;
     private SpeechInputController? _speechController;
@@ -121,6 +128,17 @@ public partial class App : Application
         TryStartupStep("读取授权状态", () => _licenseService = new CommunityLicenseService());
 #endif
         _settings.RestrictForLicense(_licenseService?.IsActivated ?? false);
+
+        // 开机启动：默认开启，首次运行/设置变更后按设置同步注册表 Run 项。
+        // 开启但旧值失效（无引号 / 内部程序集名 / 指向不存在的路径）时重新写入纠正。
+        if (_settings.AutoStart && !AutoStartService.IsConfiguredCorrectly())
+        {
+            AutoStartService.Apply(true);
+        }
+        else if (!_settings.AutoStart)
+        {
+            AutoStartService.Apply(false);
+        }
 
         ApplyTheme(_settings.Theme);
         ApplyKeyStyle(_settings.KeyStyle);
@@ -227,8 +245,9 @@ public partial class App : Application
                     _tray = null;
                     if (!string.IsNullOrEmpty(error))
                     {
-                        _startupWarnings.Add(error);
-                        ErrorLog.AppendLine(error);
+                        // error 是 out string?，此处 IsNullOrEmpty 已判空，lambda 内流分析未传播。
+                        _startupWarnings.Add(error!);
+                        ErrorLog.AppendLine(error!);
                     }
 
                     return;
@@ -453,6 +472,40 @@ public partial class App : Application
         }
     }
 
+    /// <summary>面板内按下：交互锁 +1，抑制这段时间的自动收起。</summary>
+    public void BeginPadInteraction()
+    {
+        Interlocked.Increment(ref _padInteractDepth);
+        Volatile.Write(ref _padInteractAt, NmCompat.TickCount64);
+    }
+
+    /// <summary>面板内抬起 / 取消：交互锁 -1。</summary>
+    public void EndPadInteraction()
+    {
+        var value = Interlocked.Decrement(ref _padInteractDepth);
+        if (value < 0)
+        {
+            Interlocked.Exchange(ref _padInteractDepth, 0);
+        }
+    }
+
+    private bool ShouldSuppressHide()
+    {
+        if (Volatile.Read(ref _padInteractDepth) > 0)
+        {
+            var held = NmCompat.TickCount64 - Volatile.Read(ref _padInteractAt);
+            if (held < PadInteractMaxMs)
+            {
+                return true;
+            }
+
+            Interlocked.Exchange(ref _padInteractDepth, 0);
+        }
+
+        var lastCommit = _padViewModel?.LastCommitTicks ?? 0;
+        return lastCommit != 0 && NmCompat.TickCount64 - lastCommit < CommitHideQuietMs;
+    }
+
     private void HidePad()
     {
         try
@@ -598,6 +651,32 @@ public partial class App : Application
         _focusWatcher.Start();
     }
 
+    /// <summary>
+    /// 系统 / 输入法基础设施进程：没有用户可输入窗口，UIA 焦点落到它们是瞬态副作用，
+    /// 不能当作“用户切到别的应用”而收起面板。
+    /// </summary>
+    private static bool IsSystemProcess(uint pid)
+    {
+        if (pid == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            using var proc = System.Diagnostics.Process.GetProcessById((int)pid);
+            var name = proc.ProcessName;
+            return name is "csrss" or "wininit" or "services" or "lsass" or "dwm"
+                         or "ctfmon" or "ChsIME" or "SearchHost" or "sihost"
+                         or "explorer" or "ShellExperienceHost" or "StartMenuExperienceHost"
+                         or "RuntimeBroker" or "ApplicationFrameHost" or "TextInputHost";
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private void OnFocusWatcherTick(object? sender, EventArgs e)
     {
         AutomationElement? focused;
@@ -654,6 +733,16 @@ public partial class App : Application
         {
             _watcherSawTextTarget = false;
             _lastAutoPopupHandle = IntPtr.Zero;
+            // 系统进程（csrss / ctfmon 等）的焦点是上屏时的瞬态副作用，不代表用户离开。
+            if (IsSystemProcess((uint)focused.Current.ProcessId))
+            {
+                return;
+            }
+            // 手指在面板内 / 刚成功上屏的静默期内不收起：上屏会短暂改变焦点。
+            if (ShouldSuppressHide())
+            {
+                return;
+            }
             if (_settings.HideOnFocusLeave && _padVisible)
             {
                 PostToUi(HidePad);
@@ -1087,6 +1176,9 @@ public partial class App : Application
         {
             _padViewModel.SetStatus("设置已生效，但写入 settings.json 失败（可能没有写权限）");
         }
+
+        // 开机启动开关同步到注册表 Run 项。
+        AutoStartService.Apply(_settings.AutoStart);
 
         // 先确定按键皮肤，再解析「自动」主题，保证主题与键帽配色协调。
         ApplyKeyStyle(_settings.KeyStyle);

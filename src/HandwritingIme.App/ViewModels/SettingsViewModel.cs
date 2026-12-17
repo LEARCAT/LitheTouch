@@ -88,6 +88,7 @@ public partial class SettingsViewModel : ObservableObject
         _floatingBallScale = settings.FloatingBallScale;
         _floatingBallShape = settings.FloatingBallShape;
         _showTrayIcon = settings.ShowTrayIcon;
+        _autoStart = settings.AutoStart;
         _autoPopupOnEditText = settings.AutoPopupOnEditText;
         _autoPopupOnMouseClick = settings.AutoPopupOnMouseClick;
         _autoPopupOnTouchClick = settings.AutoPopupOnTouchClick;
@@ -168,8 +169,8 @@ public partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<Choice<InjectionMethod>> InjectionOptions { get; } = new[]
     {
-        new Choice<InjectionMethod>(InjectionMethod.Auto, "自动（优先 SendInput，失败回退剪贴板）"),
-        new Choice<InjectionMethod>(InjectionMethod.SendInput, "仅 SendInput 注入"),
+        new Choice<InjectionMethod>(InjectionMethod.Auto, "自动（剪贴板优先）"),
+        new Choice<InjectionMethod>(InjectionMethod.SendInput, "仅 SendInput（不推荐）"),
         new Choice<InjectionMethod>(InjectionMethod.Clipboard, "仅剪贴板 + Ctrl+V"),
     };
 
@@ -397,6 +398,9 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showTrayIcon;
+
+    [ObservableProperty]
+    private bool _autoStart;
 
     [ObservableProperty]
     private bool _autoPopupOnEditText;
@@ -639,6 +643,7 @@ public partial class SettingsViewModel : ObservableObject
         updated.FloatingBallScale = FloatingBallScale;
         updated.FloatingBallShape = FloatingBallShape;
         updated.ShowTrayIcon = ShowTrayIcon;
+        updated.AutoStart = AutoStart;
         updated.AutoPopupOnEditText = AutoPopupOnEditText;
         updated.AutoPopupOnMouseClick = AutoPopupOnMouseClick;
         updated.AutoPopupOnTouchClick = AutoPopupOnTouchClick;

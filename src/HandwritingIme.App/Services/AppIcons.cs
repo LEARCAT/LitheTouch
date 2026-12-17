@@ -25,17 +25,13 @@ public static class AppIcons
     public static readonly Geometry Numbers = Geometry.Parse("M4,9 L20,9 M4,15 L20,15 M10,3 L8,21 M16,3 L14,21");
     // 计算器：lucide calculator，24 网格居中（M0,0 / M24,24 锚点保证 Bounds 0..24）。
     public static readonly Geometry Calculator = Geometry.Parse("M0,0 M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M0,0 M8 6h8v3H8z M0,0 M8 13h.01 M0,0 M12 13h.01 M0,0 M16 13h.01 M0,0 M8 17h.01 M0,0 M12 17h.01 M0,0 M16 17h.01 M24,24");
-    // 补齐 M24,24 右下锚点，让 Bounds 严格为 0..24；否则 M0,0 单锚点会把 Bounds
-    // 压成 0..15，Uniform 塞进正方形键帽时图标明显偏左上（键盘翻页箭头）。
-    public static readonly Geometry ChevronLeft = Geometry.Parse("M0,0 m15 18-6-6 6-6 M24,24");
-    public static readonly Geometry ChevronRight = Geometry.Parse("M0,0 m9 18 6-6-6-6 M24,24");
+    public static readonly Geometry ChevronLeft = Geometry.Parse("M0,0 m15 18-6-6 6-6");
+    public static readonly Geometry ChevronRight = Geometry.Parse("M0,0 m9 18 6-6-6-6");
     public static readonly Geometry ChevronDown = Geometry.Parse("M0,0 m6 9 6 6 6-6");
     public static readonly Geometry ChevronsLeft = Geometry.Parse("M0,0 m11 17-5-5 5-5 M0,0 m18 17-5-5 5-5");
     public static readonly Geometry ChevronsRight = Geometry.Parse("M0,0 m6 17 5-5-5-5 M0,0 m13 17 5-5-5-5");
-    // M0,0 + M24,24 双锚点把 Bounds 固定成 24×24 网格；单靠 M0,0 时 Bounds 只有
-    // 0..22×0..19，Uniform 缩放后图标在键帽里偏右下（用户反馈"图标没居中"）。
-    public static readonly Geometry Backspace = Geometry.Parse("M0,0 M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M0,0 m12 9 6 6 M0,0 m18 9-6 6 M24,24");
-    public static readonly Geometry Enter = Geometry.Parse("M0,0 M20 4v7a4 4 0 0 1-4 4H4 M0,0 m9 10-5 5 5 5 M24,24");
+    public static readonly Geometry Backspace = Geometry.Parse("M0,0 M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M0,0 m12 9 6 6 M0,0 m18 9-6 6");
+    public static readonly Geometry Enter = Geometry.Parse("M0,0 M20 4v7a4 4 0 0 1-4 4H4 M0,0 m9 10-5 5 5 5");
     public static readonly Geometry Space = Geometry.Parse("M0,0 M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1");
     public static readonly Geometry Undo = Geometry.Parse("M0,0 M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M0,0 M3 3v5h5");
     public static readonly Geometry Eraser = Geometry.Parse("M0,0 M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21 M0,0 m5.082 11.09 8.828 8.828");

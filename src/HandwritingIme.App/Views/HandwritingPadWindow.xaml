@@ -18,6 +18,9 @@
         WindowStartupLocation="Manual"
         Focusable="False"
         PreviewMouseDown="OnWindowPreviewMouseDown"
+        PreviewTouchDown="OnWindowTouchDown"
+        PreviewTouchUp="OnWindowTouchUp"
+        Stylus.IsPressAndHoldEnabled="False"
         UseLayoutRounding="True"
         FontFamily="Microsoft YaHei UI, Segoe UI">
 
@@ -124,6 +127,14 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <!-- 窄面板：收紧间距与最小宽度，保证右侧「计算器」不被关闭按钮遮挡。 -->
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCompactModeBar}" Value="True">
+                    <Setter Property="Margin" Value="0,0,1,0" />
+                    <Setter Property="Padding" Value="3,2" />
+                    <Setter Property="MinWidth" Value="60" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <!-- 模式条两端的纯图标按钮（齿轮 / 关闭）。 -->
@@ -512,8 +523,6 @@
             <MenuItem Header="清空编码 / 笔迹" Command="{Binding ClearCodeCommand}" />
             <MenuItem Header="显示 / 收起虚拟键盘" Command="{Binding ToggleKeyboardCommand}" />
             <MenuItem Header="26 键 / 9 键切换" Command="{Binding TogglePinyinLayoutCommand}" />
-            <MenuItem Header="放大键盘（A+）" Command="{Binding IncreaseKeyboardSizeCommand}" />
-            <MenuItem Header="缩小键盘（A-）" Command="{Binding DecreaseKeyboardSizeCommand}" />
             <MenuItem Header="切换单字 / 连写" Command="{Binding ToggleModeCommand}" />
             <Separator />
             <MenuItem Header="设置…" Command="{Binding OpenSettingsCommand}" />
@@ -643,10 +652,7 @@
                         </RadioButton>
 
                         <!-- 计算器：紧跟「数字」页签，同一水平线、同样图标 + 文字样式。 -->
-                        <Button Margin="4,0"
-                                Padding="10,3"
-                                MinWidth="84"
-                                FontSize="13"
+                        <Button FontSize="13"
                                 Foreground="{DynamicResource SubtleForeground}"
                                 Background="Transparent"
                                 BorderThickness="0"
@@ -655,6 +661,20 @@
                                 IsTabStop="False"
                                 Command="{Binding OpenCalculatorCommand}"
                                 ToolTip="打开系统计算器">
+                            <Button.Style>
+                                <Style TargetType="Button">
+                                    <Setter Property="Margin" Value="4,0" />
+                                    <Setter Property="Padding" Value="10,3" />
+                                    <Setter Property="MinWidth" Value="84" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCompactModeBar}" Value="True">
+                                            <Setter Property="Margin" Value="0,0,1,0" />
+                                            <Setter Property="Padding" Value="3,2" />
+                                            <Setter Property="MinWidth" Value="60" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <Border x:Name="CalcBd"
@@ -970,10 +990,8 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <Button Style="{StaticResource PadActionKeyStyle}"
-                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）">
-                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Backspace}" Width="20" Height="20" />
-                            </Button>
+                            <Button Content="删除" Style="{StaticResource PadActionKeyStyle}"
+                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）" />
 
                             <Button Grid.Row="1" Content="重写" Style="{StaticResource PadKeyStyle}"
                                     Command="{Binding ClearCommand}" ToolTip="重写：清空手写板" />

@@ -8,7 +8,7 @@ using HandwritingIme.Core.Services;
 namespace HandwritingIme.App.Services;
 
 /// <summary>呼出手写板之前的前台窗口（上屏目标）。</summary>
-public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated, string WindowClass = "", uint ProcessId = 0)
+public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated)
 {
     public static TargetWindow None { get; } = new(IntPtr.Zero, string.Empty, false);
 
@@ -17,13 +17,6 @@ public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated, 
     public string DisplayName => IsValid
         ? $"{Title}{(IsElevated ? " [管理员]" : string.Empty)}".Trim()
         : "未记录";
-
-    /// <summary>
-    /// Java AWT（美团收银智能版等）窗口：进程内自绘文本组件，通常忽略
-    /// SendInput 的 KEYEVENTF_UNICODE（VK_PACKET），但对 Ctrl+V 剪贴板粘贴正常。
-    /// </summary>
-    public bool IsAwtWindow => WindowClass.StartsWith("SunAwt", StringComparison.OrdinalIgnoreCase)
-                               || WindowClass.Equals("java", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record InjectionOutcome(bool Success, InjectionChannel Channel, string Message);
@@ -36,10 +29,6 @@ public sealed class TextCommitService
 {
     private readonly bool _appIsElevated = WindowInterop.IsCurrentProcessElevated();
     private readonly DispatcherTimer _targetTracker;
-    // 上屏是「写剪贴板 + 抢前台 + 发 Ctrl+V」的共享状态操作，必须串行：
-    // 快速连选多个候选时会并发调用 CommitAsync，若同时改剪贴板 / 切前台，
-    // Java AWT（美团收银）等目标容易因收到错乱的合成按键序列而崩溃退出。
-    private readonly SemaphoreSlim _commitGate = new(1, 1);
     private IntPtr _focusHandle;
 
     public TextCommitService()
@@ -54,12 +43,6 @@ public sealed class TextCommitService
     }
 
     public TargetWindow CurrentTarget { get; private set; } = TargetWindow.None;
-
-    /// <summary>
-    /// TSF 上屏桥接。由 App 在启动时注入；未注册 TSF 组件或目标进程没有文本服务时返回 false，
-    /// 这里会自动回退到 SendInput / 剪贴板。
-    /// </summary>
-    public Func<uint, string, bool>? TsfCommit { get; set; }
 
     /// <summary>手写板窗口句柄，用于在记录前景窗口时排除自身。</summary>
     public IntPtr PadHandle { get; set; }
@@ -99,13 +82,10 @@ public sealed class TextCommitService
             return;
         }
 
-        NativeMethods.GetWindowThreadProcessId(handle, out var processId);
         CurrentTarget = new TargetWindow(
             handle,
             WindowInterop.GetWindowTitle(handle),
-            WindowInterop.IsProcessElevated(handle),
-            WindowInterop.GetWindowClass(handle),
-            processId);
+            WindowInterop.IsProcessElevated(handle));
     }
 
     /// <summary>记录目标窗口里真正有焦点的输入框（点击 NOACTIVATE 面板会让它退回顶层窗口）。</summary>
@@ -124,79 +104,51 @@ public sealed class TextCommitService
             : IntPtr.Zero;
     }
 
-    /// <summary>
-    /// 串行入口：上屏涉及写剪贴板、切前台、发合成按键这三步共享状态操作，
-    /// 多次上屏必须严格排队。并发执行会让 Java AWT / 收银类程序收到错乱的
-    /// 按键序列（用户实测美团收银智能版意外退出一次），因此这里加互斥闸。
-    /// </summary>
     public async Task<InjectionOutcome> CommitAsync(string text, InjectionMethod method, CancellationToken cancellationToken = default)
     {
-        await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
-        try
-        {
-            return await CommitCoreAsync(text, method, cancellationToken).ConfigureAwait(true);
-        }
-        finally
-        {
-            _commitGate.Release();
-        }
-    }
-
-    private async Task<InjectionOutcome> CommitCoreAsync(string text, InjectionMethod method, CancellationToken cancellationToken = default)
-    {
-        // Java AWT 自绘文本组件（美团收银智能版等）通常忽略 SendInput 的
-        // KEYEVENTF_UNICODE（VK_PACKET）：API 返回成功但字符不进框，自动回退因此失效。
-        // 这类窗口对 Ctrl+V 正常，强制走剪贴板——仅在用户没有显式指定通道时覆盖。
-        var effectiveMethod = method;
-        if (method == InjectionMethod.Auto && CurrentTarget.IsAwtWindow)
-        {
-            effectiveMethod = InjectionMethod.Clipboard;
-            ErrorLog.AppendLine($"上屏：目标为 Java AWT 窗口 cls={CurrentTarget.WindowClass}，强制剪贴板通道");
-        }
-
-        // Auto 模式优先交给 TSF：它在目标进程内部写文档，不依赖 UIA、caret、UIPI 或剪贴板。
-        // 只有目标进程确实加载了我们的 TSF 组件时才会成功，否则静默回退。
-        // Java AWT（美团收银智能版）不激活 Windows TSF，组件不会上报 UDP 端口，
-        // 每次尝试都要白等 3×180ms 超时才回退——直接跳过，走已验证可用的剪贴板通道。
-        if (method == InjectionMethod.Auto
-            && !CurrentTarget.IsAwtWindow
-            && CurrentTarget.ProcessId != 0
-            && TsfCommit is not null
-            && InjectionPolicy.IsTextInjectable(text))
-        {
-            try
-            {
-                if (TsfCommit(CurrentTarget.ProcessId, text))
-                {
-                    ErrorLog.AppendLine($"上屏：目标={CurrentTarget.DisplayName} 通道=TSF 成功=True");
-                    return new InjectionOutcome(true, InjectionChannel.Tsf, "TSF 文本服务已写入当前文档");
-                }
-            }
-            catch (Exception ex)
-            {
-                ErrorLog.AppendLine($"上屏：TSF 通道异常，回退传统通道：{ex.Message}");
-            }
-        }
-
         var plan = InjectionPolicy.Decide(new InjectionContext(
             text,
-            effectiveMethod,
+            method,
             CurrentTarget.IsValid,
             CurrentTarget.IsElevated,
             _appIsElevated));
 
         if (!plan.CanInject)
         {
-            ErrorLog.AppendLine($"上屏失败（未注入）：目标={CurrentTarget.DisplayName} cls={CurrentTarget.WindowClass} 通道={plan.Channel} 原因={plan.Reason}");
             return new InjectionOutcome(false, plan.Channel, plan.Reason);
         }
 
         var outcome = plan.Channel == InjectionChannel.SendInput
-            ? await InjectWithSendInputAsync(text, effectiveMethod, plan, cancellationToken).ConfigureAwait(true)
+            ? await InjectWithSendInputAsync(text, method, plan, cancellationToken).ConfigureAwait(true)
             : await InjectWithClipboardAsync(text, plan, cancellationToken).ConfigureAwait(true);
 
-        ErrorLog.AppendLine($"上屏：目标={CurrentTarget.DisplayName} cls={CurrentTarget.WindowClass} 通道={outcome.Channel} 成功={outcome.Success} {outcome.Message}");
+        // 读回仅作日志观测，不改道：自绘控件读回不可靠，读到非空但不含注入文字时
+        // 自动改道会在面板已收起的情况下重复注入。可靠性由“剪贴板优先”本身保证。
+        if (outcome.Success)
+        {
+            var verified = VerifyByReadBack(text);
+            System.Diagnostics.Debug.WriteLine($"上屏读回观测：命中={verified?.ToString() ?? "不可读"} 通道={outcome.Channel}");
+        }
+
         return outcome;
+    }
+
+    /// <summary>
+    /// 读回观测：读取目标输入框文本，判断是否包含刚注入的文字。
+    /// 返回 null 表示无法读回（自绘控件），true/false 为可读控件的命中结果。
+    /// </summary>
+    private bool? VerifyByReadBack(string injectedText)
+    {
+        var focus = _focusHandle != IntPtr.Zero && NativeMethods.IsWindow(_focusHandle)
+            ? _focusHandle
+            : CurrentTarget.Handle;
+        var current = NativeMethods.TryReadWindowText(focus);
+        if (string.IsNullOrEmpty(current))
+        {
+            return null;
+        }
+
+        return current.Contains(injectedText, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -255,6 +207,14 @@ public sealed class TextCommitService
         RestoreTargetForeground();
         await Task.Delay(30, cancellationToken).ConfigureAwait(true);
 
+        // Ctrl+V 发送前的最终校验：这 30ms 内全局点击钩子可能触发“跟随到新输入框 /
+        // 收起”，把前台窗口换掉。若前台已不是上屏目标，再抢一次，否则字会粘到别处。
+        var foreground = WindowInterop.GetForegroundWindow();
+        if (CurrentTarget.IsValid && foreground != CurrentTarget.Handle)
+        {
+            RestoreTargetForeground();
+        }
+
         if (!InputSender.SendCtrlV())
         {
             return new InjectionOutcome(false, InjectionChannel.Clipboard, "文本已复制到剪贴板，但 Ctrl+V 发送失败，请手动粘贴");
@@ -306,15 +266,6 @@ public sealed class TextCommitService
             // 前台锁阻止切换时忽略，SendInput 会发给当前前台窗口。
         }
 
-        // Java AWT（美团收银等）的焦点由 JVM 内部维护，GUIThreadInfo.hwndFocus
-        // 只是 AWT 容器窗口而非真正的输入组件。对它 AttachThreadInput+SetFocus
-        // 会打乱 JVM 内部焦点，Ctrl+V / 虚拟键就进不了输入框（物理键盘却正常）。
-        // 面板是 NOACTIVATE，前台与目标焦点本就正确——AWT 一律跳过强制设焦点。
-        if (CurrentTarget.IsAwtWindow)
-        {
-            return;
-        }
-
         RestoreTargetFocus();
     }
 
@@ -322,6 +273,13 @@ public sealed class TextCommitService
     private void RestoreTargetFocus()
     {
         if (_focusHandle == IntPtr.Zero || !NativeMethods.IsWindow(_focusHandle))
+        {
+            return;
+        }
+
+        // 焦点句柄就是顶层窗口：没拿到真正的输入子控件（Chromium / Qt 自绘常见）。
+        // 强行 SetFocus 到顶层会把 Ctrl+V 引到错误位置，跳过，让按键发给系统真实焦点。
+        if (_focusHandle == CurrentTarget.Handle)
         {
             return;
         }

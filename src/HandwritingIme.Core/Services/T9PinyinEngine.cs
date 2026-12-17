@@ -510,12 +510,14 @@ public sealed class T9PinyinEngine
 
     private static string BuildCodeDisplay(string digits, IReadOnlyList<ExpansionQuery> ranked)
     {
-        return ranked.Count == 0 ? digits : $"{digits} · {ranked[0].Expansion.Display}";
+        // 编码行只显示拼音展开，不再把 T9 数字串一并显示——数字对输入没有参考价值，
+        // 且长数字会把候选条挤窄。无展开时退回数字，让用户知道当前输入了什么。
+        return ranked.Count == 0 ? digits : ranked[0].Expansion.Display;
     }
 
     private static string BuildCodeDisplay(string digits, string display)
     {
-        return string.IsNullOrEmpty(display) ? digits : $"{digits} · {display}";
+        return string.IsNullOrEmpty(display) ? digits : display;
     }
 
     private sealed record ExpansionQuery(

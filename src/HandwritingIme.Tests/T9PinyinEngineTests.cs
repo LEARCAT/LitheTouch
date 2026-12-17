@@ -74,7 +74,9 @@ public class T9PinyinEngineTests
 
         Assert.True(result.HasCandidates);
         Assert.Contains(result.Candidates, candidate => candidate.Text == "你");
-        Assert.StartsWith("64", result.CodeDisplay);
+        // 编码行只显示拼音展开，不再显示 T9 数字串。
+        Assert.Contains("ni", result.CodeDisplay);
+        Assert.DoesNotContain("64", result.CodeDisplay);
     }
 
     [Fact]

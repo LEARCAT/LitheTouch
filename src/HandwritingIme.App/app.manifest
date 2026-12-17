@@ -2,15 +2,11 @@
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
   <assemblyIdentity version="1.0.0.0" name="HandwritingIme.app" />
 
-  <!-- 请求管理员权限：Windows UIPI 禁止低完整性进程向高完整性窗口注入合成输入
-       （SendInput / Ctrl+V）。美团收银等以管理员运行的程序，物理键盘能输入但
-       手写板上屏的模拟按键会被系统丢弃——只有提权到同一完整性级别才能上屏。
-       其 Java AWT 输入框不激活 TSF，UDP 上屏通道对它无效，因此提权不可省略。
-       UAC 配置为管理员自动提权时通常不会弹窗。 -->
+  <!-- 普通权限运行：不请求管理员，避免与"注入管理员窗口"场景混淆（见 README 已知限制）。 -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

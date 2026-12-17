@@ -528,7 +528,7 @@
                                 </Border>
                                 <TextBlock Text="虚拟键盘" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,14,0,2" />
-                                <TextBlock Text="键位随面板宽高自适应；面板内可用 A+ / A- 调整键盘缩放" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
+                                <TextBlock Text="键位随面板宽高自动缩放，拖动面板右下角即可调整大小" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <Grid>
@@ -686,6 +686,16 @@
                                 <TextBlock Text="自动弹出" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
                                 <TextBlock Text="根据输入焦点自动显示 / 收起手写板" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
+
+                                <Border Style="{StaticResource SettingRowBorder}">
+                                    <StackPanel>
+                                        <CheckBox Style="{StaticResource SettingCheckBox}"
+                                                  Content="开机启动（登录后自动运行）"
+                                                  IsChecked="{Binding AutoStart}" />
+                                        <TextBlock Text="默认开启；关闭后需手动双击 LitheTouch.exe 启动。"
+                                                   Style="{StaticResource SettingHint}" />
+                                    </StackPanel>
+                                </Border>
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <StackPanel>

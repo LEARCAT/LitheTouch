@@ -124,15 +124,44 @@ public sealed class PinyinLexicon
             syllableTexts.Add(pair.Key);
         }
 
+        // 先读入全部词条（40 万行，一次性驻留内存，加载完即可释放局部变量）。
+        // 之所以分两遍：词库里部分词组的多音字标的是冷僻异读（如「手机」= shou wei、
+        // 「但是」= tan ti），按正确拼音查不到。单字条目的词频反映常用读音，
+        // 第一遍统计「字 → 最高频读音」，第二遍给词组额外注册一套正确读音索引。
+        var lines = new List<string>();
+        while ((line = lexicon.ReadLine()) is not null)
+        {
+            lines.Add(line);
+        }
+
+        var primaryReading = new Dictionary<char, string>();
+        var bestFreq = new Dictionary<char, int>();
+        foreach (var row in lines)
+        {
+            var p = row.Split('\t');
+            if (p.Length < 3 || p[0].Length != 1 || !int.TryParse(p[1], out var freq))
+            {
+                continue;
+            }
+            foreach (var reading in p[2].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (freq > bestFreq.GetValueOrDefault(p[0][0]))
+                {
+                    bestFreq[p[0][0]] = freq;
+                    primaryReading[p[0][0]] = reading;
+                }
+            }
+        }
+
         var words = new List<LexiconWord>();
         var wordIds = new Dictionary<string, int>(StringComparer.Ordinal);
         var variants = new HashSet<(string Word, string Pinyin)>();
         var trie = new TokenTrie();
         var abbreviationTrie = new TokenTrie();
 
-        while ((line = lexicon.ReadLine()) is not null)
+        foreach (var line2 in lines)
         {
-            var parts = line.Split('\t');
+            var parts = line2.Split('\t');
             if (parts.Length < 3 || parts[0].Length == 0 || !int.TryParse(parts[1], out var frequency))
             {
                 continue;
@@ -155,6 +184,29 @@ public sealed class PinyinLexicon
             {
                 trie.Add(keys, wordId, words[wordId].Frequency);
                 abbreviationTrie.Add(abbreviationKeys, wordId, words[wordId].Frequency);
+            }
+
+            // 额外注册「逐字最高频读音」：修正词库里多音字异读导致的查不到。
+            // 只在与原标注不同、且每个字都有读音时才加，避免污染简拼 Trie。
+            if (word.Length > 1)
+            {
+                var common = new string[word.Length];
+                var allFound = true;
+                for (var i = 0; i < word.Length; i++)
+                {
+                    if (!primaryReading.TryGetValue(word[i], out var reading) || !syllableIds.ContainsKey(reading))
+                    {
+                        allFound = false;
+                        break;
+                    }
+                    common[i] = reading;
+                }
+                if (allFound && !string.Join(" ", common).Equals(parts[2], StringComparison.Ordinal)
+                    && TryBuildKeys(common, syllableIds, out var commonKeys, out _))
+                {
+                    // 常用读音索引的权重略低，保持词库原标注优先，避免改变已有正确候选的顺序。
+                    trie.Add(commonKeys, wordId, Math.Max(1, words[wordId].Frequency / 2));
+                }
             }
         }
 

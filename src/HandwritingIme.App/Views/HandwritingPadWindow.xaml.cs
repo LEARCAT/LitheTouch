@@ -40,6 +40,14 @@ public partial class HandwritingPadWindow : Window
     private double _categoryDragStartOffset;
     private int? _categoryClickIndex;
 
+    // 触摸轻点接管：NOACTIVATE 窗口的首点会被系统当作"激活意图"吞掉，IsManipulationEnabled
+    // 容器又不会把触摸提升为鼠标 Click。这里在窗口级把"轻点"直接路由到按钮的命令 / Click，
+    // 滑动手势（翻页、分类横滑）仍交给 Manipulation / Panning，避免点击与手势互相干扰。
+    private int _activeTouchId = -1;
+    private Point _activeTouchStart;
+    private ButtonBase? _activeTouchButton;
+    private const double TouchTapThreshold = 14; // DIP
+
     public HandwritingPadWindow(PadViewModel viewModel)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
@@ -359,11 +367,123 @@ public partial class HandwritingPadWindow : Window
     }
 
     /// <summary>
+    /// 触摸按下：记录触点起点与命中的按钮，供抬起时判定"轻点"。
+    /// 不处理 e.Handled，画布书写 / 手势翻页仍照常进行。
+    /// </summary>
+    private void OnWindowTouchDown(object sender, TouchEventArgs e)
+    {
+        // 只跟踪第一根手指；多指交给 Manipulation（缩放 / 翻页）处理。
+        if (_activeTouchId != -1)
+        {
+            return;
+        }
+
+        _activeTouchId = e.TouchDevice.Id;
+        _activeTouchStart = e.GetTouchPoint(this).Position;
+        _activeTouchButton = FindButtonAncestor(e.OriginalSource as DependencyObject);
+        (Application.Current as App)?.BeginPadInteraction();
+    }
+
+    /// <summary>
+    /// 触摸抬起：位移很小的"轻点"直接触发按钮动作，等价于鼠标单击。
+    /// 触摸事件被标记已处理后不会提升为鼠标事件，避免同一次触摸上屏两次。
+    /// </summary>
+    private void OnWindowTouchUp(object sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id != _activeTouchId)
+        {
+            return;
+        }
+
+        var button = _activeTouchButton;
+        var start = _activeTouchStart;
+        _activeTouchId = -1;
+        _activeTouchButton = null;
+        (Application.Current as App)?.EndPadInteraction();
+
+        if (button is null || !button.IsEnabled)
+        {
+            return;
+        }
+
+        var end = e.GetTouchPoint(this).Position;
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        // 位移超过阈值视为滑动（翻页 / 拖动），不触发点击。
+        if ((dx * dx + dy * dy) > TouchTapThreshold * TouchTapThreshold)
+        {
+            return;
+        }
+
+        InvokeButtonClick(button);
+        e.Handled = true;
+    }
+
+    private void OnWindowTouchCancel(object sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id == _activeTouchId)
+        {
+            _activeTouchId = -1;
+            _activeTouchButton = null;
+        }
+    }
+
+    /// <summary>从触点向上找最近的按钮；找不到（画布 / 空白处）返回 null。</summary>
+    private static ButtonBase? FindButtonAncestor(DependencyObject? element)
+    {
+        while (element is not null)
+        {
+            if (element is ButtonBase button)
+            {
+                return button;
+            }
+
+            if (element is Window)
+            {
+                break;
+            }
+
+            element = VisualTreeHelper.GetParent(element);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 触发按钮的既有动作：优先执行 Command（候选 / 模式 / 工具键），
+    /// 否则引发 Click 事件（虚拟键盘按键在 Click 里读 Tag 处理）。复用原有逻辑，避免分叉。
+    /// </summary>
+    private static void InvokeButtonClick(ButtonBase button)
+    {
+        var command = button.Command;
+        if (command is not null && command.CanExecute(button.CommandParameter))
+        {
+            command.Execute(button.CommandParameter);
+            return;
+        }
+
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+    }
+
+    /// <summary>
     /// 设置窗口打开期间，点击写字板任意位置把它换到设置窗口之上。
     /// 写字板仍是 NOACTIVATE，不抢输入焦点；设置窗口再次点击时会换回上层。
     /// </summary>
     private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        // 触摸 / 触笔会被 WPF 提升为鼠标事件；按钮动作已由 PreviewTouchUp 统一触发。
+        // 若提升来的 MouseDown 落在按钮上，吞掉它，避免按钮卡在按下态或重复执行。
+        // 画布 / 边框空白处放行，保证触摸书写与拖动仍然可用。
+        if (e.StylusDevice is not null && e.ChangedButton == MouseButton.Left)
+        {
+            var hit = VisualTreeHelper.HitTest(this, e.GetPosition(this))?.VisualHit as DependencyObject;
+            if (FindButtonAncestor(hit) is not null)
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (e.ChangedButton == MouseButton.Left && SuppressTopmost)
         {
             (Application.Current as App)?.BringPadAboveSettings(this);

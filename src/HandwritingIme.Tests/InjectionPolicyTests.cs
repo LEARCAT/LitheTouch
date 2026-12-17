@@ -16,38 +16,39 @@ public class InjectionPolicyTests
         => new(text, method, hasTarget, targetElevated, appElevated, sendInputFailed);
 
     [Fact]
-    public void Auto_WithValidTarget_UsesSendInput()
+    public void Auto_WithValidTarget_UsesClipboard()
     {
         var plan = InjectionPolicy.Decide(Context());
 
-        Assert.Equal(InjectionChannel.SendInput, plan.Channel);
+        // Auto 一律剪贴板优先：Ctrl+V 对 Qt / Chromium / AWT / 标准控件通用，
+        // SendInput 的 VK_PACKET 对自绘输入框会“假成功”，不再作为自动首选。
+        Assert.Equal(InjectionChannel.Clipboard, plan.Channel);
+        Assert.Equal(InjectionPolicy.ReasonAutoClipboard, plan.Reason);
         Assert.True(plan.CanInject);
     }
 
     [Fact]
-    public void Auto_WithoutTarget_FallsBackToClipboard()
+    public void Auto_WithoutTarget_UsesClipboard()
     {
         var plan = InjectionPolicy.Decide(Context(hasTarget: false));
 
         Assert.Equal(InjectionChannel.Clipboard, plan.Channel);
-        Assert.Equal(InjectionPolicy.ReasonNoTarget, plan.Reason);
     }
 
     [Fact]
-    public void Auto_ElevatedTargetWithoutElevatedApp_FallsBackToClipboard()
+    public void Auto_ElevatedTarget_UsesClipboard()
     {
         var plan = InjectionPolicy.Decide(Context(targetElevated: true, appElevated: false));
 
         Assert.Equal(InjectionChannel.Clipboard, plan.Channel);
-        Assert.Equal(InjectionPolicy.ReasonElevatedTarget, plan.Reason);
     }
 
     [Fact]
-    public void Auto_BothElevated_UsesSendInput()
+    public void Auto_BothElevated_UsesClipboard()
     {
         var plan = InjectionPolicy.Decide(Context(targetElevated: true, appElevated: true));
 
-        Assert.Equal(InjectionChannel.SendInput, plan.Channel);
+        Assert.Equal(InjectionChannel.Clipboard, plan.Channel);
     }
 
     [Fact]
@@ -93,7 +94,8 @@ public class InjectionPolicyTests
     {
         var plan = InjectionPolicy.Decide(Context(text: " "));
 
-        Assert.Equal(InjectionChannel.SendInput, plan.Channel);
+        // 空格是合法文本，Auto 下同样走剪贴板（Ctrl+V 粘贴一个空格）。
+        Assert.Equal(InjectionChannel.Clipboard, plan.Channel);
         Assert.True(plan.CanInject);
     }
 

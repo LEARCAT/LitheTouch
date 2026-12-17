@@ -4,9 +4,6 @@ namespace HandwritingIme.App.Interop;
 
 public sealed record MouseClickEventArgs(int X, int Y, bool IsTouch);
 
-/// <summary>鼠标移动事件：仅用于后台预热输入区域缓存，不参与弹板判断。</summary>
-public sealed record MouseMoveEventArgs(int X, int Y);
-
 /// <summary>
 /// 全局低级鼠标钩子：只在左键按下时报告屏幕坐标。
 /// 用它识别「用户真的点了某个位置」，再由 UI 线程判断该位置是否是可输入框。
@@ -15,7 +12,6 @@ public sealed class MouseClickHook : IDisposable
 {
     private const int WhMouseLl = 14;
     private const int WmLButtonDown = 0x0201;
-    private const int WmMouseMove = 0x0200;
     private const ulong TouchSignatureMask = 0xFFFFFF00;
     private const ulong TouchSignature = 0xFF515700;
 
@@ -43,47 +39,25 @@ public sealed class MouseClickHook : IDisposable
 
     public event EventHandler<MouseClickEventArgs>? LeftButtonDown;
 
-    /// <summary>鼠标移动节流后触发，供后台预热输入区域缓存。</summary>
-    public event EventHandler<MouseMoveEventArgs>? Moved;
-
-    /// <summary>安装钩子，返回是否成功；调用方据此记录诊断，避免静默失败。</summary>
-    public bool Start()
+    public void Start()
     {
         if (_handle != IntPtr.Zero)
         {
-            return true;
+            return;
         }
 
         var module = GetModuleHandleW(null);
         _handle = SetWindowsHookExW(WhMouseLl, _callback, module, 0);
-        if (_handle == IntPtr.Zero)
-        {
-            LastError = Marshal.GetLastWin32Error();
-            return false;
-        }
-
-        return true;
     }
-
-    public int LastError { get; private set; }
 
     private IntPtr OnMouseEvent(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && lParam != IntPtr.Zero)
+        if (nCode >= 0 && wParam == new IntPtr(WmLButtonDown) && lParam != IntPtr.Zero)
         {
-            var msg = wParam.ToInt64();
-            if (msg == WmLButtonDown)
-            {
-                var data = Marshal.PtrToStructure<MsllHookStruct>(lParam);
-                var extra = data.ExtraInfo.ToUInt64();
-                var isTouch = (extra & TouchSignatureMask) == TouchSignature;
-                LeftButtonDown?.Invoke(this, new MouseClickEventArgs(data.X, data.Y, isTouch));
-            }
-            else if (msg == WmMouseMove && Moved is not null)
-            {
-                var data = Marshal.PtrToStructure<MsllHookStruct>(lParam);
-                Moved?.Invoke(this, new MouseMoveEventArgs(data.X, data.Y));
-            }
+            var data = Marshal.PtrToStructure<MsllHookStruct>(lParam);
+            var extra = data.ExtraInfo.ToUInt64();
+            var isTouch = (extra & TouchSignatureMask) == TouchSignature;
+            LeftButtonDown?.Invoke(this, new MouseClickEventArgs(data.X, data.Y, isTouch));
         }
 
         return CallNextHookEx(_handle, nCode, wParam, lParam);

@@ -11,9 +11,6 @@ public enum InjectionChannel
 
     /// <summary>写入剪贴板后发送 Ctrl+V。</summary>
     Clipboard = 2,
-
-    /// <summary>交给当前 TSF 文本服务写入文档。</summary>
-    Tsf = 3,
 }
 
 /// <summary>

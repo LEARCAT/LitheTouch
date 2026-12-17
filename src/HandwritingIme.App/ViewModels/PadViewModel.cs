@@ -30,6 +30,9 @@ public partial class PadViewModel : ObservableObject
     private readonly DispatcherTimer _statusResetTimer;
     private readonly RecognitionThrottle _recognitionThrottle = new(RecognitionThrottle.DefaultDebounceMs);
 
+    /// <summary>最近一次成功上屏的时间戳（TickCount64），供 App 在收起判断里做静默期抑制。</summary>
+    public long LastCommitTicks { get; private set; }
+
     private IRecognizer _recognizer;
     private CancellationTokenSource? _recognitionCts;
     private string? _availabilityMessage;
@@ -255,6 +258,12 @@ public partial class PadViewModel : ObservableObject
         320,
         NmCompat.Clamp(PadWidth, 480, 980) - PadLayoutPlanner.ChromeHeight);
 
+    /// <summary>
+    /// 窄面板模式：宽度不足以容纳模式栏全部标签时，缩小间距/边距/字号，
+    /// 避免右侧「计算器」等被关闭按钮遮挡。
+    /// </summary>
+    public bool IsCompactModeBar => PanelWidth < 540;
+
     /// <summary>当前自适应键高（DIP），用于状态提示与预览核对。</summary>
     public double AdaptiveKeySize => VirtualKeyboardLayouts.Measure(
         PadLayoutPlanner.KeyboardPage(Layout.Face),
@@ -407,12 +416,6 @@ public partial class PadViewModel : ObservableObject
 
     public string KeyboardButtonLabel => ShowsKeyboard ? "收起键盘" : "键盘";
 
-    /// <summary>当前键盘档位的中文名（小 / 中 / 大 / 特大）。</summary>
-    public string KeyboardSizeLabel => VirtualKeyboardLayouts.SizeLabel(KeyboardKeySize);
-
-    public bool CanDecreaseKeyboardSize => KeyboardKeySize > KeyboardKeySize.Small;
-
-    public bool CanIncreaseKeyboardSize => KeyboardKeySize < KeyboardKeySize.ExtraLarge;
 
     /// <summary>手写模式没有键盘，工具栏里的键盘开关一并隐藏。</summary>
     public bool ShowsKeyboardToggle => InputMode != InputMode.Handwriting;
@@ -568,9 +571,6 @@ public partial class PadViewModel : ObservableObject
 
     partial void OnKeyboardKeySizeChanged(KeyboardKeySize value)
     {
-        OnPropertyChanged(nameof(KeyboardSizeLabel));
-        OnPropertyChanged(nameof(CanIncreaseKeyboardSize));
-        OnPropertyChanged(nameof(CanDecreaseKeyboardSize));
         OnLayoutChanged();
     }
 
@@ -649,7 +649,6 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(KeyboardPanelHeight));
         OnPropertyChanged(nameof(KeyboardButtonLabel));
         OnPropertyChanged(nameof(CodePlaceholder));
-        OnPropertyChanged(nameof(KeyboardSizeLabel));
         OnPropertyChanged(nameof(ModeBarRowHeight));
         OnPropertyChanged(nameof(ShowsModeBar));
         OnPropertyChanged(nameof(CodeRowRowHeight));
@@ -659,6 +658,7 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(KeyboardRowRowHeight));
         OnPropertyChanged(nameof(KeyboardTargetHeight));
         OnPropertyChanged(nameof(PanelWidth));
+        OnPropertyChanged(nameof(IsCompactModeBar));
         OnPropertyChanged(nameof(AdaptiveKeySize));
         OnPropertyChanged(nameof(CandidateBarRowHeight));
         OnPropertyChanged(nameof(ShowsCandidateBar));
@@ -1516,36 +1516,6 @@ public partial class PadViewModel : ObservableObject
         StatusText = mode == PinyinKeyboardLayoutMode.T9Nine
             ? "已切换到九键拼音：2=abc … 9=wxyz，0 为空格"
             : "已切换到 26 键全拼";
-    }
-
-    /// <summary>工具栏 A-：键盘缩小一档（不小于 40 DIP），立即写入设置。</summary>
-    [RelayCommand]
-    private void DecreaseKeyboardSize() => AdjustKeyboardSize(-1);
-
-    /// <summary>工具栏 A+：键盘放大一档，立即写入设置。</summary>
-    [RelayCommand]
-    private void IncreaseKeyboardSize() => AdjustKeyboardSize(1);
-
-    /// <summary>
-    /// 调整键盘档位。四档现在是自适应键高的缩放基准（0.9 / 1.0 / 1.1 / 1.22），
-    /// 不再是固定像素；改动写回 settings.json，重呼面板 / 重启后保持。
-    /// </summary>
-    public void AdjustKeyboardSize(int delta)
-    {
-        var next = VirtualKeyboardLayouts.StepSize(KeyboardKeySize, delta);
-        if (next == KeyboardKeySize)
-        {
-            return;
-        }
-
-        KeyboardKeySize = next;
-
-        var settings = _settingsAccessor();
-        settings.KeyboardKeySize = next;
-        SettingsPersistRequested?.Invoke(this, EventArgs.Empty);
-
-        StatusText = $"键高缩放：{VirtualKeyboardLayouts.SizeLabel(next)}"
-            + $"（自适应 {AdaptiveKeySize:0} DIP，面板 {PanelWidth:0} 宽）";
     }
 
     /// <summary>窗口右下角拖拽改宽：夹在 480..980，键宽 / 键高随之自适应。</summary>
@@ -3061,6 +3031,9 @@ public partial class PadViewModel : ObservableObject
     private async Task<bool> CommitTextAsync(string text, string? userPinyin = null, bool recordDictionary = true)
     {
         var settings = _settingsAccessor();
+
+        // 上屏一开始就标记：注入过程会短暂改变焦点，收起判断在整个上屏窗口内都要抑制。
+        LastCommitTicks = NmCompat.TickCount64;
 
         try
         {

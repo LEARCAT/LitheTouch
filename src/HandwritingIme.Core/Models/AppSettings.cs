@@ -71,7 +71,7 @@ public enum KeyStyle
 /// <summary>上屏方式。</summary>
 public enum InjectionMethod
 {
-    /// <summary>自动：优先 SendInput，失败或目标受限时回退剪贴板。</summary>
+    /// <summary>自动：剪贴板优先（Ctrl+V 通吃自绘/标准输入框），SendInput 不再自动首选。</summary>
     Auto = 0,
 
     /// <summary>强制使用 SendInput 注入 Unicode 字符。</summary>
@@ -131,7 +131,7 @@ public sealed class AppSettings
     public PageKeys PageKeys { get; set; } = PageKeys.CommaPeriod;
 
     /// <summary>候选字数量（1..20）。</summary>
-    public int CandidateCount { get; set; } = 8;
+    public int CandidateCount { get; set; } = 6;
 
     /// <summary>英文模式：输入前缀时显示单词补全。</summary>
     public bool EnglishCompletion { get; set; } = true;

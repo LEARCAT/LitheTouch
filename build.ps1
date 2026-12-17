@@ -81,7 +81,18 @@ if (-not $SkipTests) {
 
 Write-Step "发布主程序（net48 / $Configuration）"
 
+# 核心依赖 DLL 先删再发布：曾出现 publish 目录里 Core.dll 带异常“未来”时间戳，
+# dotnet publish 增量判断误以为最新而跳过覆盖，导致发布包仍是旧策略。
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
+$staleCore = Join-Path $OutputDir 'HandwritingIme.Core.dll'
+if (Test-Path -LiteralPath $staleCore) {
+    Remove-Item -LiteralPath $staleCore -Force
+}
+
+# 强制重建整个方案，避免增量缓存把旧 DLL 带进发布包。
+Write-Step "强制重建（$Configuration，避免增量缓存发布旧 DLL）"
+& $dotnet build $solution -c $Configuration --no-restore --no-incremental --nologo @buildProperties
+if ($LASTEXITCODE -ne 0) { throw '强制重建失败' }
 
 $publishArgs = @(
     'publish', $appProject,

@@ -207,26 +207,6 @@ internal static class WindowInterop
         }
     }
 
-    /// <summary>窗口类名（如 SunAwtFrame / Chrome_WidgetWin_1），用于识别自绘 / Java AWT 目标。</summary>
-    public static string GetWindowClass(IntPtr handle)
-    {
-        if (!IsWindow(handle))
-        {
-            return string.Empty;
-        }
-
-        try
-        {
-            var buffer = new StringBuilder(256);
-            NativeMethods.GetClassName(handle, buffer, buffer.Capacity);
-            return buffer.ToString();
-        }
-        catch (Exception)
-        {
-            return string.Empty;
-        }
-    }
-
     /// <summary>任务栏 / 托盘 / 桌面等外壳窗口（点击托盘时前台会短暂变成这些窗口）。</summary>
     public static bool IsShellWindow(IntPtr handle)
     {

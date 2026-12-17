@@ -18,7 +18,6 @@
     <!-- 带上工程名，避免三个工程共用同一个 bin/obj 目录时产物互相覆盖。 -->
     <BaseIntermediateOutputPath Condition="'$(BaseIntermediateOutputPath)' == ''">$(_HostArtifactsDir)obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
     <BaseOutputPath Condition="'$(BaseOutputPath)' == ''">$(_HostArtifactsDir)bin/$(MSBuildProjectName)/</BaseOutputPath>
-
   </PropertyGroup>
 
 </Project>

@@ -2,7 +2,7 @@
 
 Windows 平台常驻托盘的多模式悬浮输入工具：按热键在光标附近呼出一块置顶输入板，支持 **手写 / 拼音 / 笔画 / 英文** 四种模式与**语音输入**，所有输入共用一条候选条和同一条上屏管线，把文字直接注入到呼出前的焦点窗口。界面布局参考「多文输入法」复刻，配色与质感自定。
 
-- 当前版本：**0.1.2**
+- 当前版本：**0.1.3**
 - 适用系统：Windows 7 SP1 / 8 / 10 / 11（需 .NET Framework 4.8）
 - 许可证：[MIT](LICENSE)
 
@@ -32,12 +32,12 @@ Windows 平台常驻托盘的多模式悬浮输入工具：按热键在光标附
 | --- | --- |
 | 主程序 | C# / .NET Framework 4.8 / WPF（`net48`），兼容 Windows 7 SP1 及以上 |
 | 手写识别 | 系统 Tablet PC / Microsoft.Ink 识别器（STA 工作线程）；失败或无候选时回退外置 PaddleOCR（离线、rec-only）；接口可插拔，预留 ONNX 接入点 |
-| 输入法框架 | 可选 TSF（Text Services Framework）注册组件，用于兼容需要 TSF 输入法的窗口 |
-| 拼音引擎 | 纯 C# Trie + DP 最大概率音节切分，支持全拼 / 简拼 / 前缀 / 模糊音 / 用户词频 |
+| 上屏方式 | 剪贴板优先（Ctrl+V），兼容微信 / WorkBuddy 等自绘输入框；SendInput 作为可选备用 |
+| 拼音引擎 | 纯 C# Trie + DP 最大概率音节切分，支持全拼 / 简拼 / 前缀 / 模糊音 / 用户词频；内置约 41 万词条（含常见菜名）与日常口语词频加权，排序贴近聊天场景 |
 | 笔画引擎 | 五笔画（横竖撇点折）+ 通配，单字与词组编码 |
 | 语音输入 | WASAPI 16 kHz 单声道采集 → SAPI 或 Whisper 本地识别；音频只在本机内存处理，不落盘、不上传 |
 | 依赖关系 | `CommunityToolkit.Mvvm`、`H.NotifyIcon.Wpf`、`NAudio`、`System.Speech`、`Whisper.net`，均为 MIT，无商业授权依赖 |
-| 词库来源 | jieba / pinyin-data / phrase-pinyin-data / chinese-xinhua / cnchar-order，均为 MIT，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
+| 词库来源 | jieba / pinyin-data / phrase-pinyin-data / chinese-xinhua / cnchar-order / THUOCL 饮食词库，均为 MIT，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) |
 
 > 内部 C# 命名空间 / 程序集名保留 `HandwritingIme` 以兼容既有代码，最终可执行文件为 `LitheTouch.exe`。
 
@@ -57,7 +57,7 @@ Windows 平台常驻托盘的多模式悬浮输入工具：按热键在光标附
 - **笔画**：`1` 横 `2` 竖 `3` 撇 `4` 点 `5` 折，`0`/`*`/`?` 通配；写完第一个字的笔画按「组词」，再写第二个字即可查词组（一次性分隔，选字或清空后自动结束）。
 - **英文**：前缀补全、句首大写、CapsLock 跟随、编辑距离 1 拼写纠正、用户词学习。
 - **语音输入**：四种模式下均可用，录音中显示脉冲与实时文字，静音自动结束，可直接上屏或进入候选评审。
-- **候选与上屏**：横向候选条（1~9 选择、空格首选、翻页可配）；`SendInput` 注入 Unicode，失败/受限时回退剪贴板 + `Ctrl+V`。
+- **候选与上屏**：横向候选条（默认 6 个，1~9 选择、空格首选、翻页可配）；**剪贴板优先**（Ctrl+V），通吃微信 / WorkBuddy 等自绘输入框，`SendInput` 作为显式可选备用。候选排序按日常口语词频加权，并支持用户词频学习。
 - **虚拟键盘**：26 键 QWERTY、9 键 T9、五笔画、数字、标点，四档尺寸、长按删字、可折叠。
 - **悬浮球**：置顶半透明圆形按钮，拖动吸边、单击展开、右键菜单、位置持久化；默认 80% 大小 / 20% 不透明度。
 - **设置**：热键、默认模式、候选数、面板尺寸、主题（浅色/深色/自动，默认自动）、上屏方式、模糊音、识别后端、语音后端等。
@@ -78,7 +78,7 @@ Windows 平台常驻托盘的多模式悬浮输入工具：按热键在光标附
 
 - 设置窗口从托盘右键菜单打开；主题支持浅色 / 深色 / 自动，默认跟随系统。
 - 配置与用户词库保存在 `%APPDATA%\HandwritingIme\`：`settings.json`、`user-pinyin.json`、`user-english.json`（损坏或无权限时回退默认值）。
-- 开机自启：把 `LitheTouch.exe` 快捷方式放入 `shell:startup`。
+- 开机自启：设置里勾选「开机启动」，程序会写入当前用户的注册表 Run 项（`HKCU\...\Run`），无需手动放快捷方式。
 - 程序未做代码签名，首次运行 SmartScreen 可能提示「未知发布者」。
 
 ## 构建
@@ -101,7 +101,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 4. 跨不同缩放显示器首次呼出时定位可能有瞬时误差，再次呼出即正确。
 5. 拼音排序为词频 + 加权，无神经语言模型；生僻字、专有名词覆盖有限。
 6. 语音：SAPI 依赖系统中文语音包；Whisper 非流式、模型需自行下载且不入库。
-7. 未内置开机自启、未做代码签名（见上）。
+7. 未做代码签名（见上）。开机自启已在设置中提供开关。
 
 ## 许可证
 

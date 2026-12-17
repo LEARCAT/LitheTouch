@@ -16,6 +16,7 @@ SHA-256 与生成数量，便于复现。
 | 词表 + 词频 | [fxsjy/jieba](https://github.com/fxsjy/jieba) `jieba/dict.txt` | MIT | 348,436 个纯汉字词条（原始 349,046，过滤后）及其词频 | 是：过滤非纯汉字/超长词条；补充拼音与多音字变体 |
 | 单字读音 | [mozillazg/pinyin-data](https://github.com/mozillazg/pinyin-data) `pinyin.txt` | MIT | 11,925 个常用字的无声调读音，单字兜底 | 是：去声调、`ü→v`、过滤非法音节 |
 | 词组读音 | [mozillazg/phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data) `pinyin.txt` | MIT | 47,151 条词组读音，用于多音字消歧 | 是：去声调、`ü→v` |
+| 菜品词补充 | [thunlp/THUOCL](https://github.com/thunlp/THUOCL) `THUOCL_food.txt`（经 [billguocs/Rime](https://github.com/billguocs/Rime) `THUOCL_food.dict.yaml` 带拼音版） | MIT（官方声明可商用，学术使用请引用 THUOCL） | 约 4,700 个菜品/食品词条（宫保鸡丁、西湖醋鱼、灌汤包等），补常用菜名 | 是：按菜名特征过滤品牌/添加剂/食材，词频缩放后合并 |
 | 笔顺（主） | [pwxcoo/chinese-xinhua](https://github.com/pwxcoo/chinese-xinhua) `data/word.json` | MIT | 7,045 个字的「笔顺编号」，转五笔画 | 是：抽取 1–5 数字编码 |
 | 笔顺（补） | [theajack/cnchar](https://github.com/theajack/cnchar) `cnchar-order@3.2.6` | MIT | 补齐 6,939 个字，合并后 7,298 字 | 是：26 种笔画字母映射为五笔画 |
 | 英文词表 | [en-wl/wordlist](https://github.com/en-wl/wordlist)（SCOWL 2020.12.07） | 宽松许可：任何目的可用，保留版权声明 | 59,641 个英文词条（含 61 个缩写、27 个连字符词） | 是：裁剪长度/字符集、过滤所有格、gzip |

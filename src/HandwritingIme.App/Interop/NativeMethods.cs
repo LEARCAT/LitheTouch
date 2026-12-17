@@ -18,21 +18,9 @@ internal static class NativeMethods
     public const int WmHotkey = 0x0312;
     public const int WmMouseActivate = 0x0021;
     public const int MaNoActivate = 3;
-
-    // GUITHREADINFO.flags：插入符可见（多文式"输入意图"主信号）。
-    public const uint GuiCaretBlinking = 0x00000001;
-
-    // WM_GETDLGCODE：向窗口查询它希望接收哪些输入，用于识别自绘输入框。
-    public const uint WmGetDlgCode = 0x0087;
+    public const uint WmGetText = 0x000D;
+    public const uint WmGetTextLength = 0x000E;
     public const uint SmtoAbortIfHung = 0x0002;
-    public const int DlgcWantChars = 0x0080;
-    public const int DlgcHasSetSel = 0x0008;
-    public const int DlgcWantAllKeys = 0x0004;
-
-    // 系统光标：IDC_IBEAM 是鼠标停在可编辑文本上的形状。多文式"进程内即时
-    // 感知"的外部等价物——GetCursorInfo 0.01ms 即可读出，绕开昂贵的 UIA。
-    public const int IdcIBeam = 32513;
-    public const int IdcArrow = 32512;
 
     public const uint ModAlt = 0x0001;
     public const uint ModControl = 0x0002;
@@ -95,15 +83,6 @@ internal static class NativeMethods
         public int Top;
         public int Right;
         public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    public struct CURSORINFO
-    {
-        public int cbSize;
-        public uint flags;
-        public IntPtr hCursor;
-        public POINT ptScreenPos;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -229,9 +208,6 @@ internal static class NativeMethods
     public static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
-    public static extern IntPtr WindowFromPoint(POINT point);
-
-    [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
@@ -276,15 +252,6 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
-    /// <summary>取主屏物理像素尺寸（与 GetWindowRect 同坐标系，避免高 DPI 下的 DIP 换算误差）。</summary>
-    [DllImport("user32.dll")]
-    public static extern int GetSystemMetrics(int nIndex);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern IntPtr SendMessageTimeout(
-        IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam,
-        uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
-
     // ---------- shcore（Win8.1+） ----------
     [DllImport("shcore.dll")]
     public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
@@ -305,15 +272,6 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
-    [DllImport("user32.dll")]
-    public static extern bool GetCursorInfo(ref CURSORINFO pci);
-
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
-
     [DllImport("advapi32.dll", SetLastError = true)]
     public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
 
@@ -324,4 +282,53 @@ internal static class NativeMethods
         ref TOKEN_ELEVATION tokenInformation,
         int tokenInformationLength,
         out int returnLength);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam,
+        uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SendMessageTimeoutW")]
+    private static extern IntPtr SendMessageTimeoutText(
+        IntPtr hWnd, uint Msg, UIntPtr wParam, System.Text.StringBuilder lParam,
+        uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
+    /// <summary>
+    /// 带超时的 WM_GETTEXT：读取标准 Win32 编辑控件文本。自绘控件（Qt/Chromium/AWT）
+    /// 不会响应，返回空，调用方据此跳过读回验证——不会卡 UI。
+    /// </summary>
+    public static string TryReadWindowText(IntPtr hWnd, uint timeoutMs = 120)
+    {
+        if (hWnd == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var lengthResult = SendMessageTimeout(
+                hWnd, WmGetTextLength, UIntPtr.Zero, IntPtr.Zero,
+                SmtoAbortIfHung, timeoutMs, out var lenOk);
+            if (lengthResult == IntPtr.Zero)
+            {
+                return string.Empty;
+            }
+
+            var length = lenOk.ToUInt64();
+            if (length == 0 || length > 8192)
+            {
+                return string.Empty;
+            }
+
+            var buffer = new System.Text.StringBuilder((int)length + 1);
+            var result = SendMessageTimeoutText(
+                hWnd, WmGetText, new UIntPtr((uint)buffer.Capacity), buffer,
+                SmtoAbortIfHung, timeoutMs, out _);
+            return result == IntPtr.Zero ? string.Empty : buffer.ToString();
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
+    }
 }

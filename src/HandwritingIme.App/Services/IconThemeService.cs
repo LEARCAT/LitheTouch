@@ -15,33 +15,19 @@ namespace HandwritingIme.App.Services;
 /// </summary>
 internal static class IconThemeService
 {
-    /// <summary>
-    /// 悬浮球 PNG 的 pack URI（相对程序集根）。
-    /// 图案由 <paramref name="icon"/> 决定：鼠标图案是独立的深灰圆底 PNG 系列，
-    /// 与手写笔图案共用同一套 IconTone 配色；外形（圆 / 圆角方）仍由窗口裁剪实现。
-    /// </summary>
-    public static string FloatingResourcePath(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round,
-        FloatingBallIcon icon = FloatingBallIcon.Pen)
-    {
-        var suffix = icon switch
-        {
-            FloatingBallIcon.Mouse => "-mouse",
-            FloatingBallIcon.MouseVivid => "-mouse-vivid",
-            _ => (shape == FloatingBallShape.Square ? "-square" : string.Empty),
-        };
-        return $"Assets/icons/{FileName(tone)}-floating{suffix}.png";
-    }
+    /// <summary>悬浮球 PNG 的 pack URI（相对程序集根）。</summary>
+    public static string FloatingResourcePath(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round)
+        => $"Assets/icons/{FileName(tone)}-floating{(shape == FloatingBallShape.Square ? "-square" : string.Empty)}.png";
 
     /// <summary>托盘 ICO 的内嵌资源逻辑名。</summary>
     public static string TrayResourceName(IconTone tone) => $"HandwritingIme.Assets.icons.{FileName(tone)}-tray.ico";
 
     /// <summary>创建悬浮球用的 ImageSource；失败返回 null，由调用方保留原图标。</summary>
-    public static ImageSource? TryCreateFloatingImage(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round,
-        FloatingBallIcon icon = FloatingBallIcon.Pen)
+    public static ImageSource? TryCreateFloatingImage(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round)
     {
         try
         {
-            var uri = new Uri($"pack://application:,,,/{FloatingResourcePath(tone, shape, icon)}", UriKind.Absolute);
+            var uri = new Uri($"pack://application:,,,/{FloatingResourcePath(tone, shape)}", UriKind.Absolute);
             var image = new BitmapImage();
             image.BeginInit();
             image.UriSource = uri;
@@ -53,7 +39,7 @@ internal static class IconThemeService
         }
         catch (Exception ex)
         {
-            ErrorLog.AppendException($"加载悬浮球图标失败（{tone}/{shape}/{icon}）", ex);
+            ErrorLog.AppendException($"加载悬浮球图标失败（{tone}/{shape}）", ex);
             return null;
         }
     }
@@ -87,7 +73,6 @@ internal static class IconThemeService
         IconTone.Gold => "tone-amber",
         IconTone.InkBlue => "tone-indigo",
         IconTone.DarkGreen => "tone-pine",
-        IconTone.InkBlack => "tone-inkblack",
         _ => "tone-blue",
     };
 }

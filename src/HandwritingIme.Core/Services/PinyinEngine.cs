@@ -11,6 +11,38 @@ public sealed class PinyinEngine
     private const int MaxPathCandidates = 150;
     private const int MaxQueryCandidates = 400;
 
+    // 日常聊天高频词加权表：jieba 新闻语料词频让「中国/人民」排最前，
+    // 与日常输入差距大。这里给聊天常用词额外分数，加载一次全程共享。
+    private static readonly Lazy<IReadOnlyDictionary<string, double>> DailyBoost = new(LoadDailyBoost,
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static IReadOnlyDictionary<string, double> LoadDailyBoost()
+    {
+        var map = new Dictionary<string, double>(StringComparer.Ordinal);
+        try
+        {
+            using var reader = InputData.OpenText("pinyin/daily_boost.txt");
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (line.Length == 0 || line[0] == '#')
+                {
+                    continue;
+                }
+                var parts = line.Split('\t');
+                if (parts.Length >= 2 && double.TryParse(parts[1], out var boost))
+                {
+                    map[parts[0]] = boost;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 加权表缺失不影响基本输入。
+        }
+        return map;
+    }
+
     private readonly PinyinLexicon _lexicon;
     private readonly UserPinyinDictionary? _userDictionary;
 
@@ -61,7 +93,13 @@ public sealed class PinyinEngine
             .Select(item =>
             {
                 var userCount = _userDictionary?.GetCount(item.Text) ?? 0;
-                var score = item.Score + (userCount > 0 ? 4 + (Math.Log10(1 + userCount) * 8) : 0);
+                // 用户实际打过的词优先：原加成 4+log10(count)*8 太弱，用 100 次才 +20 分，
+                // 敌不过新闻语料「中国」≈51 分的基础分，导致常用词总排在后面。
+                // 提到 log10(count)*14、上限 42，让高频用户词能真正排到前面；
+                // 单次使用只 +4，不会让偶尔打的词霸占首位。
+                var userBoost = userCount > 0 ? 4 + Math.Min(38, Math.Log10(1 + userCount) * 14) : 0;
+                var dailyBoost = DailyBoost.Value.GetValueOrDefault(item.Text);
+                var score = item.Score + userBoost + dailyBoost;
                 return new
                 {
                     item.Text,

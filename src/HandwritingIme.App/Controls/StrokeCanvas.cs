@@ -50,6 +50,10 @@ public sealed class StrokeCanvas : FrameworkElement
         new FrameworkPropertyMetadata(6.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private readonly List<InkPoint> _currentPoints = new();
+    // 笔迹粗细按 0.25px 量化后缓存冻结 Pen：触摸采样率高时避免每个点都 new Pen + Freeze，
+    // 显著减少高频书写时的对象分配与 GC 抖动。按画刷引用分组，主题切换时自动失效。
+    private readonly Dictionary<int, Pen> _penCache = new();
+    private Brush? _penCacheBrush;
     private bool _drawing;
     private int _nextStrokeId = 1;
     private INotifyCollectionChanged? _observedCollection;
@@ -183,6 +187,13 @@ public sealed class StrokeCanvas : FrameworkElement
             return;
         }
 
+        // 画刷变化时清空 Pen 缓存（主题切换 / 动态资源更新）。
+        if (!ReferenceEquals(_penCacheBrush, brush))
+        {
+            _penCache.Clear();
+            _penCacheBrush = brush;
+        }
+
         for (var i = 1; i < points.Count; i++)
         {
             var from = points[i - 1];
@@ -190,17 +201,30 @@ public sealed class StrokeCanvas : FrameworkElement
             var pressure = (from.Pressure + to.Pressure) / 2;
             // 压感只作为粗细调制，缺省 0.5 时接近基础粗细。
             var thickness = baseThickness + ((maxThickness - baseThickness) * NmCompat.Clamp(pressure, 0f, 1f));
-
-            var pen = new Pen(brush, Math.Max(0.5, thickness))
-            {
-                StartLineCap = PenLineCap.Round,
-                EndLineCap = PenLineCap.Round,
-                LineJoin = PenLineJoin.Round,
-            };
-            pen.Freeze();
+            var pen = GetPen(brush, thickness);
 
             drawingContext.DrawLine(pen, new Point(from.X, from.Y), new Point(to.X, to.Y));
         }
+    }
+
+    /// <summary>取量化厚度的冻结 Pen；同厚度段复用同一实例，避免逐点分配。</summary>
+    private Pen GetPen(Brush brush, double thickness)
+    {
+        var thicknessKey = (int)Math.Round(Math.Max(0.5, thickness) * 4); // 0.25px 量化
+        if (_penCache.TryGetValue(thicknessKey, out var cached))
+        {
+            return cached;
+        }
+
+        var pen = new Pen(brush, thicknessKey / 4.0)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+        };
+        pen.Freeze();
+        _penCache[thicknessKey] = pen;
+        return pen;
     }
 
     protected override void OnStylusDown(StylusDownEventArgs e)
@@ -251,7 +275,10 @@ public sealed class StrokeCanvas : FrameworkElement
         base.OnMouseLeftButtonDown(e);
         CaptureMouse();
         BeginStroke();
-        AppendPoint(e.GetPosition(this), 0.5f, NmCompat.TickCount64);
+        if (AppendPoint(e.GetPosition(this), 0.5f, NmCompat.TickCount64))
+        {
+            InvalidateVisual();
+        }
         e.Handled = true;
     }
 
@@ -263,7 +290,10 @@ public sealed class StrokeCanvas : FrameworkElement
             return;
         }
 
-        AppendPoint(e.GetPosition(this), 0.5f, NmCompat.TickCount64);
+        if (AppendPoint(e.GetPosition(this), 0.5f, NmCompat.TickCount64))
+        {
+            InvalidateVisual();
+        }
         e.Handled = true;
     }
 
@@ -298,6 +328,7 @@ public sealed class StrokeCanvas : FrameworkElement
 
     private void AppendStylusPoints(StylusPointCollection stylusPoints)
     {
+        var appended = false;
         foreach (var point in stylusPoints)
         {
             var pressure = point.PressureFactor;
@@ -306,22 +337,28 @@ public sealed class StrokeCanvas : FrameworkElement
                 pressure = 0.5f;
             }
 
-            AppendPoint(new Point(point.X, point.Y), pressure, NmCompat.TickCount64);
+            appended |= AppendPoint(new Point(point.X, point.Y), pressure, NmCompat.TickCount64);
+        }
+
+        // 一批采样点只重绘一次：触摸高采样率下避免每个点都触发一次完整布局/渲染。
+        if (appended)
+        {
+            InvalidateVisual();
         }
     }
 
-    private void AppendPoint(Point position, float pressure, long timestamp)
+    private bool AppendPoint(Point position, float pressure, long timestamp)
     {
         var point = new InkPoint((float)position.X, (float)position.Y, pressure, timestamp);
 
         // 去掉过近点（采样抽稀到 1.5 DIP）：减少数据量，也让识别输入更干净。
         if (!StrokeProcessor.ShouldAppendSample(_currentPoints, point))
         {
-            return;
+            return false;
         }
 
         _currentPoints.Add(point);
-        InvalidateVisual();
+        return true;
     }
 
     private void EndStroke()

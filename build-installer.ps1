@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = 'E:\LitheTouch'
-$publishDir = Join-Path $root 'artifacts\publish'
+$publishDir = Join-Path $root 'artifacts\publish-final'
 $iss = Join-Path $root 'installer\LitheTouch.iss'
 
 # Single source of truth: src/HandwritingIme.Core/Services/AppVersion.cs.
@@ -26,7 +26,7 @@ if (-not (Test-Path -LiteralPath $IsccPath)) {
 }
 
 Write-Host '==> Building official application'
-& (Join-Path $root 'build.ps1') -OfficialBuild -OutputDir $publishDir
+& (Join-Path $root 'build.ps1') -FrameworkDependent -OfficialBuild -OutputDir $publishDir
 if ($LASTEXITCODE -ne 0) { throw 'Application publish failed' }
 
 Write-Host '==> Compiling Inno Setup installer'

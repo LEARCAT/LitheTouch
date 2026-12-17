@@ -1,5 +1,5 @@
 #define AppName "轻格手写 LitheTouch"
-#define AppVersion "0.1.2"
+#define AppVersion "0.1.3"
 #define AppPublisher "LiteSoft"
 #define AppExeName "LitheTouch.exe"
 
@@ -15,7 +15,9 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\artifacts\installer
 OutputBaseFilename=LitheTouchSetup-{#AppVersion}
-Compression=lzma2/max
+; 用 fast 而非 max：max 压缩比虽高，但双击安装包时要先解压整个包，
+; 慢一秒左右才出现向导；fast 解压明显更快，体积只多约 1-2MB，换取秒开体验。
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName={#AppName} {#AppVersion}
