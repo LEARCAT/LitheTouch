@@ -122,7 +122,22 @@ public partial class FloatingBallWindow : Window
 
     private void SetIcon(IconTone tone, FloatingBallShape shape)
     {
-        var image = IconThemeService.TryCreateFloatingImage(tone, shape);
+        // 按显示尺寸 × 系统 DPI 解码图标，避免 WPF 放大位图产生锯齿。
+        var dpi = 1d;
+        try
+        {
+            var actual = System.Windows.Media.VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            if (actual > 0)
+            {
+                dpi = actual;
+            }
+        }
+        catch (Exception)
+        {
+            // 窗口尚未挂到 PresentationSource 时 GetDpi 不可用，按 100% 处理。
+        }
+        var displayPixels = (int)Math.Ceiling(CurrentSize * dpi);
+        var image = IconThemeService.TryCreateFloatingImage(tone, shape, displayPixels);
         if (image is null)
         {
             BallImage.Source = null;
@@ -141,6 +156,7 @@ public partial class FloatingBallWindow : Window
         var shapeChanged = _shape != shape;
         _shape = shape;
         var size = Math.Round(BallSize * NmCompat.Clamp(scale, 0.7, 1.5), 1);
+        var sizeChanged = Math.Abs(Width - size) > 0.01 || !IsInitialized;
         Width = size;
         Height = size;
         BallRoot.Width = size;
@@ -155,7 +171,8 @@ public partial class FloatingBallWindow : Window
         BallImage.Height = size;
         BallRoot.Opacity = NmCompat.Clamp(opacity, 0.2, 1.0);
 
-        if (shapeChanged && IsInitialized)
+        // 外形 / 尺寸变化都按新的目标物理像素重新解码图标，避免缩放后锯齿。
+        if ((shapeChanged || sizeChanged) && IsInitialized)
         {
             var tone = _lastTone;
             SetIcon(tone, shape);

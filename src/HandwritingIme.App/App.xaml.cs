@@ -127,7 +127,9 @@ public partial class App : Application
 #else
         TryStartupStep("读取授权状态", () => _licenseService = new CommunityLicenseService());
 #endif
-        _settings.RestrictForLicense(_licenseService?.IsActivated ?? false);
+        _settings.RestrictForLicense(
+            _licenseService?.IsActivated ?? false,
+            _licenseService?.CanUseThirdPartyBackends ?? false);
 
         // 开机启动：默认开启，首次运行/设置变更后按设置同步注册表 Run 项。
         // 开启但旧值失效（无引号 / 内部程序集名 / 指向不存在的路径）时重新写入纠正。

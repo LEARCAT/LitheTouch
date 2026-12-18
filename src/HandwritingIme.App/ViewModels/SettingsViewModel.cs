@@ -41,6 +41,8 @@ public partial class SettingsViewModel : ObservableObject
 
         _machineDisplay = licenseService?.MachineDisplay ?? "机器码获取失败";
         _isActivated = licenseService?.IsActivated ?? false;
+        // 第三方手写/语音后端仅旗舰版可用；年费版、标准版均为 false。
+        _canUseThirdPartyBackends = licenseService?.CanUseThirdPartyBackends ?? false;
         _licenseStatusMessage = licenseService?.StatusMessage ?? "未激活";
         // 已授权用户不需要再次确认协议：进入设置即视为已同意。
         _licenseAgreementAccepted = licenseService?.IsActivated ?? false;
@@ -193,9 +195,9 @@ public partial class SettingsViewModel : ObservableObject
         new Choice<RecognizerKind>(RecognizerKind.WindowsInk, "Windows Ink（系统自带）"),
     };
 
-    /// <summary>未授权时只开放 Windows Ink；授权后开放全部识别后端。</summary>
+    /// <summary>未激活或年费版/标准版只开放 Windows Ink；仅旗舰版开放全部识别后端。</summary>
     public IReadOnlyList<Choice<RecognizerKind>> RecognizerOptions
-        => IsActivated ? AllRecognizerOptions : FreeRecognizerOptions;
+        => CanUseThirdPartyBackends ? AllRecognizerOptions : FreeRecognizerOptions;
 
     private static readonly IReadOnlyList<Choice<SpeechBackendKind>> AllSpeechBackendOptions =
         SpeechBackendCatalog.All
@@ -207,9 +209,9 @@ public partial class SettingsViewModel : ObservableObject
         new Choice<SpeechBackendKind>(SpeechBackendKind.SystemSpeech, "Windows 语音识别（SAPI）"),
     };
 
-    /// <summary>未授权时只开放系统语音；Whisper 本地模型需授权。</summary>
+    /// <summary>未激活或年费版/标准版只开放系统语音；Whisper 本地模型仅旗舰版可用。</summary>
     public IReadOnlyList<Choice<SpeechBackendKind>> SpeechBackendOptions
-        => IsActivated ? AllSpeechBackendOptions : FreeSpeechBackendOptions;
+        => CanUseThirdPartyBackends ? AllSpeechBackendOptions : FreeSpeechBackendOptions;
 
     public IReadOnlyList<int> SpeechDurationOptions { get; } = new[] { 15, 30, 60, 90, 120, 180, 300 };
 
@@ -437,6 +439,10 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _isActivated;
 
+    /// <summary>是否可接入第三方手写/语音后端：仅旗舰版为 true。年费版、标准版为 false。</summary>
+    [ObservableProperty]
+    private bool _canUseThirdPartyBackends;
+
     [ObservableProperty]
     private string _licenseStatusMessage;
 
@@ -467,6 +473,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(RecognizerOptions));
         OnPropertyChanged(nameof(SpeechBackendOptions));
+        OnPropertyChanged(nameof(CanUseThirdPartyBackends));
         OnPropertyChanged(nameof(KeyStyleLicenseHint));
         OnPropertyChanged(nameof(RecognizerLicenseHint));
         OnPropertyChanged(nameof(SpeechBackendLicenseHint));
@@ -478,20 +485,20 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     public string KeyStyleLicenseHint => IsActivated
-        ? "已授权：可选并保存全部键盘风格。"
-        : "轻格经典为默认风格；其他风格可实时预览，保存需软件授权。";
+        ? "已授权：可选并保存全部键盘风格（年费版 / 标准版 / 旗舰版均支持）。"
+        : "轻格经典为默认风格；其他风格可实时预览，保存需购买年费版 / 标准版 / 旗舰版授权。";
 
-    public string RecognizerLicenseHint => IsActivated
-        ? "已授权：可选 Windows Ink、PaddleOCR、双引擎等后端。"
-        : "未授权仅支持 Windows Ink；其他识别后端需软件授权后开放。";
+    public string RecognizerLicenseHint => CanUseThirdPartyBackends
+        ? "旗舰版已授权：可选 Windows Ink、PaddleOCR、双引擎等全部后端。"
+        : "仅支持 Windows Ink；PaddleOCR / 双引擎等第三方识别后端需购买旗舰版授权。";
 
-    public string SpeechBackendLicenseHint => IsActivated
-        ? "已授权：可选系统语音或 Whisper 本地模型。"
-        : "未授权仅支持 Windows 系统语音（SAPI）；Whisper 需软件授权。";
+    public string SpeechBackendLicenseHint => CanUseThirdPartyBackends
+        ? "旗舰版已授权：可选系统语音或 Whisper 本地模型。"
+        : "仅支持 Windows 系统语音（SAPI）；Whisper 等第三方语音后端需购买旗舰版授权。";
 
-    public string WhisperLicenseHint => IsActivated
+    public string WhisperLicenseHint => CanUseThirdPartyBackends
         ? "模型不入库：请运行 tools/fetch-whisper-model.ps1 下载（推荐 ggml-small.bin，约 466 MiB）。"
-        : "授权后可配置 Whisper 本地模型路径；当前设置不会保存。";
+        : "Whisper 本地模型仅旗舰版授权后可配置；年费版 / 标准版当前设置不会保存。";
 
     public event EventHandler<bool>? LicenseChanged;
 
@@ -570,21 +577,25 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         var updated = BuildSettings();
-        var hasPremiumSelection = !IsActivated && (
-            KeyStyle != KeyStyle.Classic
-            || Recognizer != RecognizerKind.WindowsInk
+        // 视觉类仅未授权时降级；第三方后端仅旗舰版可用（社区版恒为 false）。
+        var visualDowngraded = !IsActivated && KeyStyle != KeyStyle.Classic;
+        var backendDowngraded = !CanUseThirdPartyBackends && (
+            Recognizer != RecognizerKind.WindowsInk
             || SpeechBackend != SpeechBackendKind.SystemSpeech
             || !string.IsNullOrWhiteSpace(WhisperModelPath));
 
-        // 未授权时，非轻格经典 / 非 Windows Ink / Whisper 配置只看预览，不落盘。
-        updated.RestrictForLicense(IsActivated);
-        ErrorMessage = hasPremiumSelection
-            ? "已保存免费可用配置；其他键盘风格、识别后端与 Whisper 模型需软件授权后才能保存。"
+        updated.RestrictForLicense(IsActivated, CanUseThirdPartyBackends);
+        ErrorMessage = visualDowngraded || backendDowngraded
+            ? "已保存免费可用配置；键盘风格需购买年费版 / 标准版 / 旗舰版授权，"
+              + "第三方识别 / 语音后端需购买旗舰版授权后才能保存。"
             : null;
 
-        if (!IsActivated)
+        if (visualDowngraded)
         {
             KeyStyle = updated.KeyStyle;
+        }
+        if (backendDowngraded)
+        {
             Recognizer = updated.Recognizer;
             SpeechBackend = updated.SpeechBackend;
             WhisperModelPath = updated.WhisperModelPath;
@@ -795,9 +806,11 @@ public partial class SettingsViewModel : ObservableObject
             }
 
             var normalized = imported.Normalize();
-            normalized.RestrictForLicense(IsActivated);
+            normalized.RestrictForLicense(IsActivated, CanUseThirdPartyBackends);
             ErrorMessage = IsActivated
-                ? "导入成功，设置已生效"
+                ? CanUseThirdPartyBackends
+                    ? "导入成功，设置已生效"
+                    : "导入成功；当前授权不含第三方后端，识别 / 语音已回退为 Windows Ink / 系统语音。"
                 : "导入成功；未授权项目已回退为轻格经典 / Windows Ink / 系统语音。";
             Saved?.Invoke(this, normalized);
         }

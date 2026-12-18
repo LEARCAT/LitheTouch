@@ -118,9 +118,17 @@ public static class VirtualKeyboardLayouts
     /// 第三排左端是 1.5 键宽的 Shift（对应参考图「分词」位），右端是 1.5 键宽退格；
     /// 底行：符号 · 中英 · ，· 空格 · 。· ，.!12 · 回车。
     /// <paramref name="shift"/> 只影响字母大小写显示。
+    /// <paramref name="englishWordMode"/> 为 null 表示拼音面（保留「分词」）；
+    /// false 表示英文字母直上屏面（键帽「字母」）；true 表示英文单词候选面（键帽「单词」）。
     /// </summary>
-    public static VirtualKeyboardPage BuildLetters(bool shift = false)
+    public static VirtualKeyboardPage BuildLetters(bool shift = false, bool? englishWordMode = null)
     {
+        var englishModeKey = englishWordMode is null
+            ? new VirtualKeyboardKey("分词", KeyboardKeyAction.Segment, Weight: FunctionKeyWeight)
+            : new VirtualKeyboardKey(
+                englishWordMode.Value ? "单词" : "字母",
+                KeyboardKeyAction.WordModeToggle,
+                Weight: FunctionKeyWeight);
         // 参考图（800 DIP）实测：26 键面只有 4 行，没有数字行——数字走独立的「数字」面板。
         // 第二排 A 行右移 1/2 键宽、行尾留 1/2 键宽空档；
         // 第三排左端 1.5 键宽 Shift（参考图「分词」位）、右端 1.5 键宽退格；
@@ -134,7 +142,7 @@ public static class VirtualKeyboardLayouts
                 Letter('g', shift), Letter('h', shift), Letter('j', shift), Letter('k', shift),
                 Letter('l', shift)),
             Row(
-                new VirtualKeyboardKey("分词", KeyboardKeyAction.Segment, Weight: FunctionKeyWeight),
+                englishModeKey,
                 Letter('z', shift), Letter('x', shift), Letter('c', shift), Letter('v', shift),
                 Letter('b', shift), Letter('n', shift), Letter('m', shift),
                 new VirtualKeyboardKey("⌫", KeyboardKeyAction.Backspace, Weight: FunctionKeyWeight)),
@@ -212,7 +220,7 @@ public static class VirtualKeyboardLayouts
                 Digit("0", 29)),
             Row(
                 Digit("7", 34), Digit("8", 34), Digit("9", 34),
-                new VirtualKeyboardKey(".", KeyboardKeyAction.Text, ".", Weight: 29, Ascii: ".")),
+                new VirtualKeyboardKey(".", KeyboardKeyAction.Text, ".", Weight: 29, Ascii: ".", VirtualKey: 0xBE)),
             Row(
                 new VirtualKeyboardKey("符号", KeyboardKeyAction.SwitchLayout, nameof(VirtualKeyboardLayout.Symbols), 30),
                 new VirtualKeyboardKey("^_^", KeyboardKeyAction.SwitchLayout, "Emoji", Weight: 34),
@@ -474,7 +482,10 @@ public static class VirtualKeyboardLayouts
         => NmCompat.Clamp(Math.Round(keySize * 0.33, 1), 10, 26);
 
     /// <summary>按键副标签（T9 的 abc、笔画的横竖撇点折、通配 / 词组）字号。</summary>
-    public static double SecondaryFontSize(double keySize) => Math.Round(LabelFontSize(keySize) * 0.72, 1);
+    public static double SecondaryFontSize(double keySize)
+        // 下限 10：中文字体在 7~8px 时笔画 hinting 会互相粘连、双字（如「通配」）
+        // 看起来像上下堆叠。与主标签同保底 10px，宽面板仍按 0.72 倍平滑放大。
+        => NmCompat.Clamp(Math.Round(LabelFontSize(keySize) * 0.72, 1), 10, 20);
 
     /// <summary>键帽内容内边距，同样按键高等比取整。</summary>
     public static double KeyPadding(double keySize) => NmCompat.Clamp(Math.Round(keySize * 0.07), 2, 6);

@@ -1,5 +1,5 @@
-#define AppName "轻格手写 LitheTouch"
-#define AppVersion "0.1.3"
+﻿#define AppName "轻格手写 LitheTouch"
+#define AppVersion "0.1.6"
 #define AppPublisher "LiteSoft"
 #define AppExeName "LitheTouch.exe"
 
@@ -31,7 +31,19 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
 
 [Files]
-Source: "..\artifacts\publish-final\{#AppExeName}"; DestDir: "{app}"; DestName: "{#AppExeName}"; Flags: ignoreversion
+; net48 不是单文件：主程序 DLL / 配置 / Microsoft.Ink.dll 必须一起安装。
+Source: "..\artifacts\publish-final\*.*"; DestDir: "{app}"; Flags: ignoreversion
+; Whisper.net 本地识别原生运行时：只打包 Windows RID。
+Source: "..\artifacts\publish-final\runtimes\win-x86\*"; DestDir: "{app}\runtimes\win-x86"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish-final\runtimes\win-x64\*"; DestDir: "{app}\runtimes\win-x64"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish-final\runtimes\win-arm\*"; DestDir: "{app}\runtimes\win-arm"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish-final\runtimes\win-arm64\*"; DestDir: "{app}\runtimes\win-arm64"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[InstallDelete]
+; 安装新文件前清空目标目录里的旧版残留（旧版有、新版已移除的文件/子目录）。
+; 配合下方 PrepareToInstall 的静默卸载，保证每次覆盖安装/升级后目录都是纯净的。
+; 用户数据（设置 / 用户词频 / 授权）在 %APPDATA%\LitheTouch，不在 {app}，不会被删除。
+Type: filesandordirs; Name: "{app}\*"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -39,9 +51,118 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent
+; 全新安装：保留「立即运行」勾选；升级安装：安装完成自动启动（版本提示见 CurPageChanged）。
+Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent; Check: FreshInstall
+Filename: "{app}\{#AppExeName}"; Flags: nowait skipifsilent; Check: IsUpgrade
+
+[UninstallDelete]
+; 连同安装目录一起删除：即使里面有安装时未登记的文件（运行期生成、旧版残留等）也不保留文件夹。
+; {app} 是本软件专属目录（默认 %LOCALAPPDATA%\Programs\LitheTouch），不会误删其它程序数据。
+Type: filesandordirs; Name: "{app}"
 
 [Code]
+{ ===== 覆盖安装 / 升级策略：先静默卸载旧版，再安装新版 =====
+  默认的覆盖式升级只替换同名文件，旧版有、新版没有的文件会残留在安装目录。
+  这里在安装前调用旧版自带的卸载程序把它彻底卸载，再由 [InstallDelete] 清空
+  目标目录，最后安装新文件，保证安装目录始终是纯净的。
+  用户数据（设置 / 用户词频 / 授权）位于 %APPDATA%\LitheTouch，不在安装目录，
+  卸载与清空都不会碰到。
+  官方版（管理员安装，HKLM）与公开版（用户级安装，HKCU）共用同一个 AppId，
+  因此三处注册表位置都要检查。 }
+const
+  LitheUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6B9E3A8E-4D4C-4B7A-9F31-D5A2E6F0C7B1}_is1';
+  LitheExeName = 'LitheTouch.exe';
+
+var
+  UpgradeDetected: Boolean;
+
+function FreshInstall: Boolean;
+begin
+  Result := not UpgradeDetected;
+end;
+
+function IsUpgrade: Boolean;
+begin
+  Result := UpgradeDetected;
+end;
+
+function StripQuotes(const S: String): String;
+var
+  P: Integer;
+begin
+  Result := Trim(S);
+  if (Length(Result) > 0) and (Result[1] = '"') then
+  begin
+    Result := Copy(Result, 2, Length(Result) - 1);
+    P := Pos('"', Result);
+    if P > 0 then
+      Result := Copy(Result, 1, P - 1);
+  end;
+end;
+
+function OldLitheInstallExists: Boolean;
+begin
+  Result := RegKeyExists(HKLM, LitheUninstallKey) or
+            RegKeyExists(HKCU, LitheUninstallKey);
+  if (not Result) and IsWin64 then
+    Result := RegKeyExists(HKLM64, LitheUninstallKey);
+end;
+
+function SilentUninstallAt(RootKey: Integer): Boolean;
+var
+  Cmd, Exe: String;
+  ErrorCode: Integer;
+begin
+  Result := False;
+  if not RegKeyExists(RootKey, LitheUninstallKey) then
+    Exit;
+  if not RegQueryStringValue(RootKey, LitheUninstallKey, 'UninstallString', Cmd) then
+    Exit;
+
+  Exe := StripQuotes(Cmd);
+  if (Exe = '') or (not FileExists(Exe)) then
+    Exit;
+
+  { 先结束可能正在运行的主程序：早期版本的卸载程序没有这段逻辑，
+    否则 exe 被占用会导致旧版卸载不干净。 }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + LitheExeName,
+       '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+  Sleep(600);
+
+  if Exec(Exe, '/SILENT /NORESTART /NOCANCEL', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
+  begin
+    Sleep(800);
+    { 卸载程序成功退出时会删掉自己的卸载注册表键，以此判定卸载是否成功。 }
+    Result := not RegKeyExists(RootKey, LitheUninstallKey);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  UpgradeDetected := OldLitheInstallExists;
+  if not UpgradeDetected then
+    Exit;
+
+  SilentUninstallAt(HKLM);
+  if IsWin64 then
+    SilentUninstallAt(HKLM64);
+  SilentUninstallAt(HKCU);
+
+  if OldLitheInstallExists then
+    Result := '检测到旧版本，但自动卸载失败。' + #13#10 +
+              '为避免新旧文件混杂，请先在「设置 - 应用」中卸载「轻格手写 LitheTouch」后重新安装。';
+end;
+
+{ 升级安装完成后，在完成页显示目标版本提示；[Run] 中已配置自动启动新版本。 }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and UpgradeDetected then
+    WizardForm.FinishedLabel.Caption :=
+      '轻格手写 LitheTouch 已成功升级到版本 {#AppVersion}。' + #13#10 +
+      '新版本已自动启动，原有设置与词频已保留。';
+end;
+
 function HasDotNet8DesktopAt(RootKey: Integer; const Path: String): Boolean;
 var
   Names: TArrayOfString;

@@ -38,6 +38,7 @@
                        Width="56"
                        Height="56"
                        Stretch="Uniform"
+                       RenderOptions.BitmapScalingMode="HighQuality"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
                        IsHitTestVisible="False" />

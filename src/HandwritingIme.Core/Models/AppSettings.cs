@@ -383,23 +383,36 @@ public sealed class AppSettings
     }
 
     /// <summary>
-    /// 未授权时把仅授权可用的配置夹回免费档：键盘风格固定轻格经典，
-    /// 手写识别固定 Windows Ink，语音固定系统语音并清空本地 Whisper 模型配置。
-    /// 已授权时保持原值不变。
+    /// 兼容旧调用：完全未授权时把两类授权配置都夹回免费档；
+    /// 等价于 <see cref="RestrictForLicense(bool, bool)"/>(isActivated, isActivated)。
     /// </summary>
     public void RestrictForLicense(bool isActivated)
+        => RestrictForLicense(isActivated, isActivated);
+
+    /// <summary>
+    /// 按能力分别夹取授权配置，对应三档授权：
+    /// <list type="bullet">
+    /// <item>视觉类（键盘风格 / 图标配色 / 悬浮图案）：年费版、标准版、旗舰版均解锁；仅未授权时夹回免费档。</item>
+    /// <item>第三方后端（识别后端 / 语音后端 / Whisper 模型）：仅旗舰版解锁；年费版与标准版均夹回系统自带档。</item>
+    /// </list>
+    /// </summary>
+    /// <param name="isActivated">是否存在任意有效授权（决定视觉类）。</param>
+    /// <param name="canUseThirdPartyBackends">是否为旗舰版（决定第三方后端）。</param>
+    public void RestrictForLicense(bool isActivated, bool canUseThirdPartyBackends)
     {
-        if (isActivated)
+        if (!isActivated)
         {
-            return;
+            KeyStyle = KeyStyle.Classic;
+            IconTone = IconTone.Gray;
+            FloatingBallIcon = FloatingBallIcon.Pen;
         }
 
-        KeyStyle = KeyStyle.Classic;
-        Recognizer = RecognizerKind.WindowsInk;
-        SpeechBackend = SpeechBackendKind.SystemSpeech;
-        IconTone = IconTone.Gray;
-        FloatingBallIcon = FloatingBallIcon.Pen;
-        WhisperModelPath = string.Empty;
+        if (!canUseThirdPartyBackends)
+        {
+            Recognizer = RecognizerKind.WindowsInk;
+            SpeechBackend = SpeechBackendKind.SystemSpeech;
+            WhisperModelPath = string.Empty;
+        }
     }
 
     /// <summary>悬浮球坐标允许负值（副屏），但夹取到合理范围，避免损坏的 JSON 让窗口跑到极远处。</summary>

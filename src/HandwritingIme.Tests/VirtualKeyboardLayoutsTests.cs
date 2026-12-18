@@ -69,6 +69,20 @@ public class VirtualKeyboardLayoutsTests
         Assert.Equal(lowerKeys[0].VirtualKey, upperKeys[0].VirtualKey);
     }
     [Fact]
+    public void Letters_EnglishModeUsesWordModeToggle()
+    {
+        var pinyin = VirtualKeyboardLayouts.BuildLetters();
+        var direct = VirtualKeyboardLayouts.BuildLetters(englishWordMode: false);
+        var word = VirtualKeyboardLayouts.BuildLetters(englishWordMode: true);
+
+        Assert.Contains(AllKeys(pinyin), key => key.Label == "分词" && key.Action == KeyboardKeyAction.Segment);
+        Assert.Contains(AllKeys(direct), key => key.Label == "字母" && key.Action == KeyboardKeyAction.WordModeToggle);
+        Assert.Contains(AllKeys(word), key => key.Label == "单词" && key.Action == KeyboardKeyAction.WordModeToggle);
+        Assert.DoesNotContain(AllKeys(direct), key => key.Action == KeyboardKeyAction.Segment);
+        Assert.DoesNotContain(AllKeys(word), key => key.Action == KeyboardKeyAction.Segment);
+    }
+
+    [Fact]
     public void Numbers_HasDigitPadAndRequiredKeys()
     {
         var page = VirtualKeyboardLayouts.BuildNumbers();
@@ -84,6 +98,12 @@ public class VirtualKeyboardLayoutsTests
         Assert.Equal(new[] { '1', '2', '3' }, page.Rows[0].Keys.Skip(1).Take(3).Select(k => k.Label[0]));
         Assert.Equal("0", page.Rows[1].Keys[^1].Label);
         Assert.Contains(keys, key => key.Action == KeyboardKeyAction.Text && key.Text == ".");
+        Assert.All(
+            keys.Where(key => key.Action == KeyboardKeyAction.Digit),
+            key => Assert.Equal(0x30 + (key.Label[0] - '0'), key.VirtualKey));
+        Assert.Equal(
+            0xBE,
+            Assert.Single(keys, key => key.Action == KeyboardKeyAction.Text && key.Text == ".").VirtualKey);
         Assert.Contains(keys, key => key.Action == KeyboardKeyAction.Backspace);
         Assert.Contains(keys, key => key.Action == KeyboardKeyAction.Enter);
 
@@ -598,5 +618,22 @@ public class VirtualKeyboardLayoutsTests
             $"fitted={metrics.KeySize} plain={plain.KeySize}");
         // 面板总高严格贴合目标，不撑大窗口。
         Assert.Equal(target, metrics.PanelHeight, 1);
+    }
+
+    [Fact]
+    public void SecondaryFontSize_NeverBelowTenSoChineseLabelsDoNotSmear()
+    {
+        // 中文字体在 7~8px 时笔画 hinting 会粘连：「通配」等双字副标签
+        // 看起来像上下堆叠。副标签字号必须始终 >= 10px（与主标签同下限），
+        // 且在常见键高范围内仍随键高放大。
+        foreach (var keyHeight in new double[] { 30, 40, 46, 54, 62, 76, 90 })
+        {
+            var secondary = VirtualKeyboardLayouts.SecondaryFontSize(keyHeight);
+            Assert.True(secondary >= 10,
+                $"keyHeight={keyHeight} secondary={secondary}");
+        }
+
+        Assert.True(VirtualKeyboardLayouts.SecondaryFontSize(76)
+                    > VirtualKeyboardLayouts.SecondaryFontSize(40));
     }
 }

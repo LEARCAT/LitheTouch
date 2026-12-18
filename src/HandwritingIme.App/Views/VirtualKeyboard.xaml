@@ -101,6 +101,14 @@
             <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
         </Style>
 
+        <!-- 英文「单词」开关的激活态：复用每套皮肤都定义的回车键配色，
+             深浅 / 彩色皮肤下都能明显高亮，不需要为每个皮肤单独加资源。 -->
+        <Style x:Key="ActiveModifierKeyStyle" TargetType="ButtonBase" BasedOn="{StaticResource ModifierKeyStyle}">
+            <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
+        </Style>
+
         <!-- 编辑键：退格 —— 参考图里同样偏灰，图标为深色线框。 -->
         <Style x:Key="AccentKeyStyle" TargetType="ButtonBase" BasedOn="{StaticResource KeyButtonStyle}">
             <Setter Property="Background" Value="{DynamicResource ActionKeyBackground}" />

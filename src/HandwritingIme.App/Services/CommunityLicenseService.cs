@@ -24,6 +24,8 @@ public sealed class CommunityLicenseService : ILicenseService
 
     public bool IsAnnualLicense => false;
 
+    public bool CanUseThirdPartyBackends => false;
+
     public string? ActivatedCode => null;
 
     public bool Refresh() => false;

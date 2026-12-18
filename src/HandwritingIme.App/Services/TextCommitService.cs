@@ -29,6 +29,9 @@ public sealed class TextCommitService
 {
     private readonly bool _appIsElevated = WindowInterop.IsCurrentProcessElevated();
     private readonly DispatcherTimer _targetTracker;
+    // 上屏是「写剪贴板 + 抢前台 + 发合成按键」的共享状态操作，文本与控制键必须串行，
+    // 否则快速连按时两类按键交错发往目标程序，可能收到错乱序列。
+    private readonly SemaphoreSlim _commitGate = new(1, 1);
     private IntPtr _focusHandle;
 
     public TextCommitService()
@@ -106,6 +109,19 @@ public sealed class TextCommitService
 
     public async Task<InjectionOutcome> CommitAsync(string text, InjectionMethod method, CancellationToken cancellationToken = default)
     {
+        await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            return await CommitCoreAsync(text, method, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            _commitGate.Release();
+        }
+    }
+
+    private async Task<InjectionOutcome> CommitCoreAsync(string text, InjectionMethod method, CancellationToken cancellationToken)
+    {
         var plan = InjectionPolicy.Decide(new InjectionContext(
             text,
             method,
@@ -152,22 +168,96 @@ public sealed class TextCommitService
     }
 
     /// <summary>
+    /// 直接虚拟键快通道：数字 / 英文前缀字母 / 空格用真实虚拟键发给目标窗口。
+    ///
+    /// 多文这类 TSF 输入法是在目标进程内部通过编辑会话提交文本，既不写剪贴板，
+    /// 也不抢前台、不查 UIA，所以快速连点仍然跟手且不会冲击 Java AWT。
+    /// 外部悬浮输入法做不到进程内提交，但这些字符没有编码态，直接发 VK 与物理
+    /// 键盘完全等价，可以绕开「写剪贴板 + Ctrl+V + 读回」这条重路径。
+    /// 仍与文本上屏共用串行闸，保证和前后候选 / 汉字上屏顺序不乱。
+    /// </summary>
+    private async Task<InjectionOutcome> SendDirectKeyAsync(
+        int virtualKey,
+        bool shift,
+        string successMessage,
+        string failureMessage,
+        CancellationToken cancellationToken)
+    {
+        await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            if (CurrentTarget.IsElevated && !_appIsElevated)
+            {
+                return new InjectionOutcome(false, InjectionChannel.SendInput, InjectionPolicy.ReasonElevatedTarget);
+            }
+
+            // NOACTIVATE 面板不会抢前台；仅在异常漂移时纠正一次，不做 AttachThreadInput / SetFocus。
+            if (CurrentTarget.IsValid && WindowInterop.GetForegroundWindow() != CurrentTarget.Handle)
+            {
+                try
+                {
+                    NativeMethods.SetForegroundWindow(CurrentTarget.Handle);
+                }
+                catch (Exception)
+                {
+                    // 前台锁时仍按当前前台发送，交给目标自己决定是否接受。
+                }
+            }
+
+            return InputSender.SendVirtualKey(virtualKey, shift)
+                ? new InjectionOutcome(true, InjectionChannel.SendInput, successMessage)
+                : new InjectionOutcome(false, InjectionChannel.SendInput, failureMessage);
+        }
+        finally
+        {
+            _commitGate.Release();
+        }
+    }
+
+    /// <summary>数字 / 小数点 / 空格：保持原有快通道语义。</summary>
+    public Task<InjectionOutcome> SendDirectDigitAsync(int virtualKey, CancellationToken cancellationToken = default)
+        => SendDirectKeyAsync(
+            virtualKey,
+            shift: false,
+            "数字键已直接发送到目标窗口",
+            "数字键发送失败（可能被目标窗口的权限级别拦截）",
+            cancellationToken);
+
+    /// <summary>英文模式字母 / 撇号 / 连字符：直接上屏，同时保留候选预览。</summary>
+    public Task<InjectionOutcome> SendDirectEnglishKeyAsync(int virtualKey, bool shift, CancellationToken cancellationToken = default)
+        => SendDirectKeyAsync(
+            virtualKey,
+            shift,
+            "英文键已直接发送到目标窗口",
+            "英文键发送失败（可能被目标窗口的权限级别拦截）",
+            cancellationToken);
+
+    /// <summary>
     /// 把退格 / 回车这类控制键发给呼出前的目标窗口。
     /// 控制键没有可粘贴的“文本”，即使设置里选了剪贴板上屏也必须走 SendInput。
     /// </summary>
     public async Task<InjectionOutcome> SendKeyAsync(int virtualKey, CancellationToken cancellationToken = default)
     {
-        if (CurrentTarget.IsElevated && !_appIsElevated)
+        // 控制键与文本上屏共用「抢前台 + 发合成按键」的共享状态，必须走同一把串行锁。
+        await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
         {
-            return new InjectionOutcome(false, InjectionChannel.SendInput, InjectionPolicy.ReasonElevatedTarget);
+            if (CurrentTarget.IsElevated && !_appIsElevated)
+            {
+                return new InjectionOutcome(false, InjectionChannel.SendInput, InjectionPolicy.ReasonElevatedTarget);
+            }
+
+            RestoreTargetForeground();
+            await Task.Delay(20, cancellationToken).ConfigureAwait(true);
+
+            return InputSender.SendVirtualKey(virtualKey)
+                ? new InjectionOutcome(true, InjectionChannel.SendInput, "控制键已发送到目标窗口")
+                : new InjectionOutcome(false, InjectionChannel.SendInput, "控制键发送失败（可能被目标窗口的权限级别拦截）");
         }
-
-        RestoreTargetForeground();
-        await Task.Delay(20, cancellationToken).ConfigureAwait(true);
-
-        return InputSender.SendVirtualKey(virtualKey)
-            ? new InjectionOutcome(true, InjectionChannel.SendInput, "控制键已发送到目标窗口")
-            : new InjectionOutcome(false, InjectionChannel.SendInput, "控制键发送失败（可能被目标窗口的权限级别拦截）");
+        finally
+        {
+            _commitGate.Release();
+        }
     }
 
     private async Task<InjectionOutcome> InjectWithSendInputAsync(

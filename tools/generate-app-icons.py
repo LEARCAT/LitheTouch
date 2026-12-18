@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -37,7 +36,7 @@ TONES = {
     "slate": (91, 101, 115),    # 石墨 #5B6573
 }
 
-BASE_SIZE = 1024     # 超采样底图：源 webp 放大到 1024 再缩到各尺寸，减少笔形斜边锯齿
+BASE_SIZE = 512
 SIZES = [16, 24, 32, 48, 64, 256]
 WHITE = (255, 255, 255)
 
@@ -67,42 +66,8 @@ def _outside_mask(source: Image.Image) -> Image.Image:
     return mask
 
 
-def _gloss(base: tuple[int, int, int], t: float) -> tuple[int, int, int]:
-    """沿对角线方向的光泽渐变（t=0 起点提亮、t=1 终点压暗），参考桌面图标深色玻璃质感。
-
-    起点高光、中段本色、终点压暗，全程连续无跳变；笔身白色不参与，只对底色生效。
-    """
-    top = 0.30 * math.exp(-((t - 0.06) / 0.26) ** 2)   # 起点高光
-    bottom = 0.24 * math.exp(-((t - 1.04) / 0.34) ** 2)  # 终点压暗（取负）
-    shaded = tuple(min(255, max(0, round(v * (1.0 - bottom)))) for v in base)
-    return tuple(round(s + (255 - s) * top) for s in shaded)  # type: ignore[return-value]
-
-
-# 对角线方向：t=0 高光端、t=1 压暗端（基于归一化坐标 nx/ny，均 0..1）
-#   tr2bl（笔形，当前）：右上(1,0)亮 -> 左下(0,1)暗，t=(1-nx + ny)/2
-#   bl2tr（旧）：左下(0,1)亮 -> 右上(1,0)暗，t=(nx + 1-ny)/2
-#   br2tl（旧）：右下(1,1)亮 -> 左上(0,0)暗，t=(1-nx + 1-ny)/2
-GLOSS_LUT_SIZE = 1024
-
-
-def _diag_t(nx: float, ny: float, direction: str) -> float:
-    if direction == "tr2bl":
-        return ((1.0 - nx) + ny) / 2.0
-    if direction == "br2tl":
-        return ((1.0 - nx) + (1.0 - ny)) / 2.0
-    return (nx + (1.0 - ny)) / 2.0  # bl2tr
-
-
-def _tinted_base(
-    color: tuple[int, int, int], glossy: bool = False, gloss_dir: str = "bl2tr",
-    invert: bool = False, border: bool = False,
-) -> Image.Image:
-    """把 webp 的深色底换成主题色、白色笔身保持白色，圆角外透明（BASE_SIZE 高分辨率底图）。
-
-    glossy=True 时给底色叠加连续对角光泽（起点亮/终点暗）。
-    invert=True 时为反色模式：浅色底 + 深色笔（托盘专用），在浅色任务栏上更清爽。
-    border=True 时在圆角方块边缘加一圈深色描边，避免浅底融入浅色托盘背景。
-    """
+def _tinted_base(color: tuple[int, int, int]) -> Image.Image:
+    """把 webp 的深色底换成主题色、白色笔身保持白色，圆角外透明（BASE_SIZE 高分辨率底图）。"""
     global _SOURCE, _OUTSIDE
     if _SOURCE is None:
         _SOURCE = _load_source()
@@ -122,79 +87,20 @@ def _tinted_base(
         factor = 150 / luminance
         r, g, b = round(r * factor), round(g * factor), round(b * factor)
 
-    # 反色模式：浅色底 + 深色笔。底色取主题色的极浅版（接近白但带一丝色相），
-    # 笔色取主题色的深色版（保证在浅底上有对比）。非反色时沿用原逻辑。
-    if invert:
-        light_base = tuple(round(v + (255 - v) * 0.90) for v in (r, g, b))  # 极浅底
-        pen_dark = tuple(round(v * 0.22) for v in (r, g, b))               # 深色笔
-        pen_color = pen_dark
-    else:
-        light_base = (r, g, b)
-        pen_color = WHITE
-
-    # 预计算对角光泽查表：避免每个像素算两次 exp（512×512 像素 × 多主题）。
-    gloss_lut = (
-        [_gloss(light_base, i / (GLOSS_LUT_SIZE - 1)) for i in range(GLOSS_LUT_SIZE)]
-        if glossy and not invert else None
-    )
-    width = max(1, source.width - 1)
-    height = max(1, source.height - 1)
     for y in range(source.height):
-        ny = y / height
         for x in range(source.width):
             if outside.getpixel((x, y)) == 128:
                 continue
-            if gloss_lut is not None:
-                nx = x / width
-                d = _diag_t(nx, ny, gloss_dir)
-                br, bg, bb = gloss_lut[min(GLOSS_LUT_SIZE - 1, int(d * (GLOSS_LUT_SIZE - 1)))]
-            else:
-                br, bg, bb = light_base
             pr, pg, pb = pixels[x, y]
             lum = 0.299 * pr + 0.587 * pg + 0.114 * pb
-            # 源图：底 ~39、笔 ~254；按亮度在"底色"与"笔色"之间插值。
+            # 深色底 ~39，笔身 ~255；中间值是抗锯齿边缘，按亮度在主题色与白色间插值。
             t = min(1.0, max(0.0, (lum - 45.0) / 205.0))
             dst[x, y] = (
-                round(br + (pen_color[0] - br) * t),
-                round(bg + (pen_color[1] - bg) * t),
-                round(bb + (pen_color[2] - bb) * t),
+                round(r + (WHITE[0] - r) * t),
+                round(g + (WHITE[1] - g) * t),
+                round(b + (WHITE[2] - b) * t),
                 255,
             )
-
-    # 反色模式：浅灰底改为透明（只留深色笔 + 深色边框）。
-    # 把补间插值里"底色端"的 alpha 置 0：笔身保持不透明，非笔区域透明。
-    if invert:
-        inv = out.load()
-        for y in range(source.height):
-            for x in range(source.width):
-                if outside.getpixel((x, y)) == 128:
-                    continue
-                pr, pg, pb = pixels[x, y]
-                lum = 0.299 * pr + 0.587 * pg + 0.114 * pb
-                t = min(1.0, max(0.0, (lum - 45.0) / 205.0))
-                r0, g0, b0, a0 = inv[x, y]
-                inv[x, y] = (r0, g0, b0, round(255 * t))
-
-    # 反色 + 边框：在圆角方块轮廓内缘画一圈深色描边，浅色任务栏上也有清晰边界。
-    if invert and border:
-        border_color = (*pen_dark, 255)
-        edge = Image.new("RGBA", source.size, (0, 0, 0, 0))
-        ed = ImageDraw.Draw(edge)
-        bw = max(2, round(BASE_SIZE * 0.02))  # ~20px @1024（缩到 32px 托盘≈0.6px）
-        inset = bw // 2
-        # 圆角外角落被 mask 标为 128；描边沿圆角矩形内缘，半径约 15% 边长。
-        radius = round(BASE_SIZE * 0.15)
-        ed.rounded_rectangle(
-            (inset, inset, BASE_SIZE - 1 - inset, BASE_SIZE - 1 - inset),
-            radius=radius, outline=border_color, width=bw,
-        )
-        # 只保留方块内部（圆角外透明区不吃描边）。
-        edge_px = edge.load()
-        for y in range(source.height):
-            for x in range(source.width):
-                if outside.getpixel((x, y)) == 128:
-                    edge_px[x, y] = (0, 0, 0, 0)
-        out = Image.alpha_composite(out, edge)
 
     return out
 
@@ -206,35 +112,14 @@ def _scaled(base: Image.Image, size: int) -> Image.Image:
 
 
 def floating(tone: str, color: tuple[int, int, int]) -> None:
-    """悬浮球 PNG：圆形/圆角方形两个文件名均输出同一份图形。11 色均保留对角光泽。"""
-    _floating(tone, color, glossy=True)
-
-
-def floating_glossy(tone: str, color: tuple[int, int, int]) -> None:
-    """带安装图标同款光泽（右上亮 -> 左下暗）的悬浮球，供「墨黑」档使用。"""
-    _floating(tone, color, glossy=True)
-
-
-def _floating(tone: str, color: tuple[int, int, int], glossy: bool) -> None:
-    base = _tinted_base(color, glossy=glossy, gloss_dir="tr2bl")
-    image = _scaled(base, 128)
+    """悬浮球 PNG：圆形/圆角方形两个文件名均输出同一份图形，设置里已不再提供形状选择。"""
+    image = _scaled(_tinted_base(color), 128)
     image.save(OUT / f"tone-{tone}-floating.png")
     image.save(OUT / f"tone-{tone}-floating-square.png")
 
 
 def tray(tone: str, color: tuple[int, int, int]) -> None:
-    """托盘 ICO：与悬浮球完全同款（同色/同光泽），只是输出多尺寸 ICO。"""
-    _tray(tone, color)
-
-
-def tray_glossy(tone: str, color: tuple[int, int, int]) -> None:
-    """墨黑档托盘 ICO：与墨黑悬浮球同款，跟随悬浮球样式。"""
-    _tray(tone, color)
-
-
-def _tray(tone: str, color: tuple[int, int, int]) -> None:
-    # 与 _floating 用同一套底图（同色 + 同一方向光泽），仅输出为多尺寸 ICO。
-    base = _tinted_base(color, glossy=True, gloss_dir="tr2bl")
+    base = _tinted_base(color)
     frames = [_scaled(base, size) for size in SIZES]
     frames[-1].save(
         OUT / f"tone-{tone}-tray.ico",
@@ -246,22 +131,13 @@ def _tray(tone: str, color: tuple[int, int, int]) -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-
-    # 原有 11 种配色保留对角光泽，色值不变（石墨仍是 91,101,115，不再压成近黑）。
     for tone, color in TONES.items():
         floating(tone, color)
         tray(tone, color)
         print(f"generated tone-{tone}: floating PNG + tray ICO from {SRC.name}")
 
-    # 新增「墨黑」档：与安装图标完全同款——近黑深石墨 + 右上亮左下暗光泽。
-    # 文件名用 tone-inkblack，单独走 glossy 路径；其余 11 色仍为纯色。
-    inkblack = tuple(round(v * 0.52) for v in TONES["slate"])  # (47,53,60) 近黑深灰
-    floating_glossy("inkblack", inkblack)
-    tray_glossy("inkblack", inkblack)
-
-    # exe 桌面主图标：笔形光泽沿对角线「右上亮 -> 左下暗」（参考多文图标：高光在右上），
-    # 底色用石墨色压暗到近黑，白色笔身保持不变。
-    base = _tinted_base(inkblack, glossy=True, gloss_dir="tr2bl")
+    # exe 文件图标使用石墨色 slate 同一套图形（Assets/ 与 Assets/icons/ 各留一份，兼容旧路径）。
+    base = _tinted_base(TONES["slate"])
     frames = [_scaled(base, size) for size in SIZES]
     for target in (OUT.parent / "app.ico", OUT / "app.ico"):
         frames[-1].save(
@@ -270,7 +146,7 @@ def main() -> None:
             sizes=[(s, s) for s in SIZES],
             append_images=frames[:-1],
         )
-    print("generated app.ico (deep slate + continuous gloss from webp)")
+    print("generated app.ico (shadow-free fallback from webp)")
 
 
 if __name__ == "__main__":

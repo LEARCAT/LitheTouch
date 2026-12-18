@@ -88,7 +88,8 @@ public partial class VirtualKeyboard : UserControl
             or nameof(PadViewModel.ShowsKeyboard)
             or nameof(PadViewModel.PadHeight)
             or nameof(PadViewModel.KeyboardTargetHeight)
-            or nameof(PadViewModel.CandidateBarRowHeight))
+            or nameof(PadViewModel.CandidateBarRowHeight)
+            or nameof(PadViewModel.IsEnglishWordMode))
         {
             _symbolCategory = 0;
             _symbolSubPage = 0;
@@ -312,7 +313,12 @@ public partial class VirtualKeyboard : UserControl
             case PadKeyboardFace.Strokes:
                 return VirtualKeyboardLayouts.BuildStrokes();
             default:
-                return VirtualKeyboardLayouts.BuildLetters(_shift);
+                // 英文面用同一个 QWERTY 布局，但功能键改为「字母 / 单词」切换；
+                // 拼音面保持「分词」，各键皮肤都走同一套布局与高亮样式。
+                var isEnglish = _viewModel?.IsEnglishMode == true;
+                return VirtualKeyboardLayouts.BuildLetters(
+                    _shift,
+                    isEnglish ? _viewModel?.IsEnglishWordMode == true : null);
         }
     }
 
@@ -327,6 +333,7 @@ public partial class VirtualKeyboard : UserControl
             or KeyboardKeyAction.ClearCode
             or KeyboardKeyAction.Wildcard
             or KeyboardKeyAction.GroupWord
+            or KeyboardKeyAction.WordModeToggle
             or KeyboardKeyAction.PagePrevious
             or KeyboardKeyAction.PageNext;
 
@@ -335,6 +342,8 @@ public partial class VirtualKeyboard : UserControl
         {
             KeyboardKeyAction.Enter => "EnterKeyStyle",
             KeyboardKeyAction.Backspace => "AccentKeyStyle",
+            // 「单词」模式激活时用醒目配色高亮，切回「字母」恢复普通功能键。
+            KeyboardKeyAction.WordModeToggle when _viewModel?.IsEnglishWordMode == true => "ActiveModifierKeyStyle",
             _ when isModifier => "ModifierKeyStyle",
             _ => "KeyButtonStyle",
         };
@@ -392,29 +401,64 @@ public partial class VirtualKeyboard : UserControl
 
         if (!string.IsNullOrEmpty(key.SecondaryLabel))
         {
+            // 双行键（笔画「一/横」、T9「ABC」、通配等）：副标签保底 10px，
+            // 并给两行明确行高 + 2px 间距，避免小键帽下贴死、中文在 7~8px 时
+            // 笔画 hinting 粘连成一团（「通配」尤其明显）。
+            var idealSecondaryFontSize = VirtualKeyboardLayouts.SecondaryFontSize(keyHeight);
+            var secondaryFontSize = Math.Max(10, FitFontSize(
+                key.SecondaryLabel,
+                idealSecondaryFontSize,
+                keyWidth - (padding * 2),
+                keyHeight * 0.4));
+            var mainLineHeight = Math.Round(textFontSize * 1.15, 1);
+            var secondaryLineHeight = Math.Round(secondaryFontSize * 1.15, 1);
+
+            // 上下两行排不开理想字号（副标签被压到接近 10px 下限，"通配"等双字标签会
+            // 糊成一团）或几何总高超过键帽可用高度时，改为符号 + 文字横向并排。
+            // 横向后不再受上下分割的高度限制，把副标签放大到接近主字号更清晰。
+            var stackedHeight = mainLineHeight + secondaryLineHeight + 2;
+            var availableHeight = keyHeight - (padding * 2);
+            var arrangeHorizontally = idealSecondaryFontSize <= 11 || stackedHeight > availableHeight;
+            if (arrangeHorizontally)
+            {
+                secondaryFontSize = Math.Min(textFontSize, Math.Max(11, Math.Round(idealSecondaryFontSize * 1.15, 1)));
+                secondaryLineHeight = Math.Round(secondaryFontSize * 1.15, 1);
+            }
+
             var stack = new StackPanel
             {
+                Orientation = arrangeHorizontally ? Orientation.Horizontal : Orientation.Vertical,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            stack.Children.Add(new TextBlock
+            var mainBlock = new TextBlock
             {
                 Text = key.Label,
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 FontSize = textFontSize,
-            });
-            stack.Children.Add(new TextBlock
+                LineHeight = mainLineHeight,
+            };
+            var secondaryBlock = new TextBlock
             {
                 Text = key.SecondaryLabel,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                FontSize = FitFontSize(
-                    key.SecondaryLabel,
-                    VirtualKeyboardLayouts.SecondaryFontSize(keyHeight),
-                    keyWidth - (padding * 2),
-                    keyHeight * 0.4),
+                VerticalAlignment = VerticalAlignment.Center,
+                FontSize = secondaryFontSize,
+                LineHeight = secondaryLineHeight,
                 // 副标签保持与键帽同一前景色，深浅由键盘风格决定。
                 Opacity = 0.85,
-            });
+            };
+            if (arrangeHorizontally)
+            {
+                secondaryBlock.Margin = new Thickness(3, 0, 0, 0);
+            }
+            else
+            {
+                secondaryBlock.Margin = new Thickness(0, 2, 0, 0);
+            }
+            stack.Children.Add(mainBlock);
+            stack.Children.Add(secondaryBlock);
             button.Content = stack;
         }
         else if ((key.Action is KeyboardKeyAction.Backspace or KeyboardKeyAction.Enter) && !key.ShowLabelText)
@@ -579,6 +623,12 @@ public partial class VirtualKeyboard : UserControl
 
                 _shift = !_shift;
                 Rebuild();
+                return;
+
+            case KeyboardKeyAction.WordModeToggle:
+                // 英文面的「字母 / 单词」开关：默认字母直上屏，切到单词后走候选词。
+                // 属性变更会触发键盘重建（键帽文案 + 高亮），这里不再重复 Rebuild。
+                _viewModel?.ToggleEnglishWordMode();
                 return;
 
             case KeyboardKeyAction.PagePrevious:

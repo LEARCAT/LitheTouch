@@ -22,7 +22,7 @@ public partial class PadViewModel : ObservableObject
     private const string HandwritingIdleHint = "书写后自动识别";
     private const string PinyinHint = "直接键入拼音，例如 nihao / nh；空格上屏首选，←/→ 翻页";
     private const string StrokeHint = "键入五笔画：1横 2竖 3撇 4点 5折，* 通配；空格上屏首选";
-    private const string EnglishHint = "输入英文：hel → hello；空格/回车/数字上屏，Esc 清空";
+    private const string EnglishHint = "字母模式：字母直接上屏；点「单词」切候选";
 
     private readonly Func<AppSettings> _settingsAccessor;
     private readonly TextCommitService _commitService;
@@ -47,6 +47,8 @@ public partial class PadViewModel : ObservableObject
     private UserEnglishDictionary? _englishDictionary;
     private EnglishEngine? _englishEngine;
     private EnglishCaseState _englishCase = new();
+    /// <summary>英文「单词」模式：false 为默认字母直上屏，true 为候选词模式。</summary>
+    private bool _isEnglishWordMode;
     private InputMode? _pendingInputMode;
     private readonly List<RecognitionCandidate> _candidatePool = new();
 
@@ -459,6 +461,28 @@ public partial class PadViewModel : ObservableObject
 
     public bool IsEnglishMode => InputMode == InputMode.EnglishSymbol;
 
+    /// <summary>英文「单词」模式开关：默认字母直上屏；打开后走候选词，点候选再上屏。</summary>
+    public bool IsEnglishWordMode
+    {
+        get => _isEnglishWordMode;
+        private set => SetProperty(ref _isEnglishWordMode, value);
+    }
+
+    /// <summary>键盘上的「字母 / 单词」开关：切换时丢弃当前预览缓冲，不影响已上屏内容。</summary>
+    public void ToggleEnglishWordMode()
+    {
+        if (!IsEnglishMode)
+        {
+            return;
+        }
+
+        IsEnglishWordMode = !IsEnglishWordMode;
+        ClearCodeInternal();
+        StatusText = IsEnglishWordMode
+            ? "单词模式：输入字母后点候选词上屏"
+            : "字母模式：字母直接上屏";
+    }
+
     /// <summary>
     /// 顶栏「数字」页签选中态：拼音模式且当前键盘面是数字 / 符号时高亮。
     /// 多文参考图的顶栏有「数字」页签（无「英文」页签），故把数字作为一级页签呈现。
@@ -510,7 +534,9 @@ public partial class PadViewModel : ObservableObject
             InputMode.Pinyin => UsesT9Layout
                 ? "九键拼音：2=abc 3=def … 9=wxyz，0 为空格"
                 : "输入拼音：nihao / nh / nih",
-            InputMode.EnglishSymbol => "输入英文：hel / don't / well-known",
+            InputMode.EnglishSymbol => IsEnglishWordMode
+                ? "单词模式：hel → hello；点候选上屏"
+                : "字母模式：字母直接上屏，点「单词」切换",
             _ => "输入五笔画：1横 2竖 3撇 4点 5折，* 通配",
         },
     };
@@ -1337,8 +1363,9 @@ public partial class PadViewModel : ObservableObject
             case KeyboardKeyAction.Digit:
                 if (KeyboardFace == PadKeyboardFace.Numbers)
                 {
-                    // 数字面板用于身份证 / 金额 / 手机号：直接上屏数字，不做候选选择。
-                    _ = CommitSymbol(key.Text ?? key.Label);
+                    // 数字面板用于身份证 / 金额 / 手机号。数字走真实 VK 快通道：
+                    // 与物理键盘等价，不写剪贴板、不查 UIA，快速连点也不会冲击 Java AWT（美团收银）。
+                    _ = InjectDigitAsync(key.VirtualKey);
                     return true;
                 }
 
@@ -1359,6 +1386,13 @@ public partial class PadViewModel : ObservableObject
                 return StartStrokeGroupWord();
 
             case KeyboardKeyAction.Text:
+                // 数字面板的小数点同样走 VK 快通道（VK_OEM_PERIOD），保持金额 / 编号输入跟手。
+                if (KeyboardFace == PadKeyboardFace.Numbers && key.VirtualKey != 0)
+                {
+                    _ = InjectDigitAsync(key.VirtualKey);
+                    return true;
+                }
+
                 // 标点键：中文模式输出全角（Text），英文模式输出半角（Ascii），都走现有上屏管线。
                 _ = CommitPunctuationKey(key);
                 return true;
@@ -1370,7 +1404,16 @@ public partial class PadViewModel : ObservableObject
                 // 于是"从笔画面进入数字键盘再按空格"必现没反应，用户感知为偶尔失效。
                 if (KeyboardFace is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols)
                 {
-                    _ = CommitTextAsync(" ", recordDictionary: false);
+                    // 数字面板的空格同样走 VK 快通道；符号面板仍用剪贴板（全角符号无法用 VK 表达）。
+                    if (KeyboardFace == PadKeyboardFace.Numbers)
+                    {
+                        _ = InjectDigitAsync(0x20);
+                    }
+                    else
+                    {
+                        _ = CommitTextAsync(" ", recordDictionary: false);
+                    }
+
                     return true;
                 }
 
@@ -1425,6 +1468,55 @@ public partial class PadViewModel : ObservableObject
         catch (Exception ex)
         {
             StatusText = $"按键发送失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 数字面板快通道：数字 / 空格直接发虚拟键，不写剪贴板、不做读回观测。
+    /// 快速连点时不更新 StatusText，避免额外 UI 重绘拖慢面板。
+    /// </summary>
+    private async Task InjectDigitAsync(int virtualKey)
+    {
+        try
+        {
+            var outcome = await _commitService.SendDirectDigitAsync(virtualKey);
+            if (outcome.Success)
+            {
+                LastCommitTicks = NmCompat.TickCount64;
+            }
+            else
+            {
+                StatusText = $"数字未送达目标窗口：{outcome.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"数字发送失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 英文模式快通道：字母 / 撇号 / 连字符用真实虚拟键直接上屏。
+    /// 与数字面板一样不写剪贴板、不读回，快速连点也不会冲击 Java AWT。
+    /// 成功时不更新 StatusText，避免额外 UI 重绘拖慢面板。
+    /// </summary>
+    private async Task InjectEnglishDirectAsync(int virtualKey, bool shift)
+    {
+        try
+        {
+            var outcome = await _commitService.SendDirectEnglishKeyAsync(virtualKey, shift);
+            if (outcome.Success)
+            {
+                LastCommitTicks = NmCompat.TickCount64;
+            }
+            else
+            {
+                StatusText = $"英文按键未送达目标窗口：{outcome.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"英文按键发送失败：{ex.Message}";
         }
     }
 
@@ -1849,6 +1941,16 @@ public partial class PadViewModel : ObservableObject
         if (virtualKey is >= 0x41 and <= 0x5A)
         {
             var upper = shift ^ capsLock;
+            if (!IsEnglishWordMode)
+            {
+                // 默认「字母」模式：与数字面板一样直接上屏，不攒编码、不显示候选词。
+                // 直接上屏用物理 Shift 状态即可；CapsLock 由目标系统自己处理，
+                // 否则 CapsLock 打开时再补 Shift 会得到相反的大小写。
+                _ = InjectEnglishDirectAsync(virtualKey, shift);
+                return true;
+            }
+
+            // 「单词」模式：维持原有候选词管线，点候选再上屏。
             InputCode += (char)((upper ? 'A' : 'a') + (virtualKey - 0x41));
             SyncEnglishCase();
             RefreshEnglishCandidates();
@@ -1893,7 +1995,7 @@ public partial class PadViewModel : ObservableObject
                 }
                 else
                 {
-                    AppendEnglishContinuation('\'');
+                    AppendEnglishContinuation('\'', 0xDE);
                 }
 
                 return true;
@@ -1905,7 +2007,7 @@ public partial class PadViewModel : ObservableObject
                 }
                 else
                 {
-                    AppendEnglishContinuation('-');
+                    AppendEnglishContinuation('-', 0xBD);
                 }
 
                 return true;
@@ -1970,9 +2072,17 @@ public partial class PadViewModel : ObservableObject
         return symbol != '\0';
     }
 
-    /// <summary>撇号/连字符留在单词内部，不打断补全。</summary>
-    private void AppendEnglishContinuation(char character)
+    /// <summary>
+    /// 撇号 / 连字符：字母模式直接上屏；单词模式留在编码里，不打断补全。
+    /// </summary>
+    private void AppendEnglishContinuation(char character, int virtualKey)
     {
+        if (!IsEnglishWordMode)
+        {
+            _ = InjectEnglishDirectAsync(virtualKey, shift: false);
+            return;
+        }
+
         InputCode += character;
         RefreshEnglishCandidates();
     }
@@ -2020,7 +2130,8 @@ public partial class PadViewModel : ObservableObject
         }
         else
         {
-            _ = CommitTextAsync(" ");
+            // 没有待替换的字母时，空格也走快通道：与数字面板一致，不写剪贴板。
+            _ = InjectEnglishDirectAsync(0x20, shift: false);
         }
     }
 
@@ -2373,6 +2484,16 @@ public partial class PadViewModel : ObservableObject
         StatusText = HasCandidates
             ? (result.IsCorrection ? "拼写建议：" : string.Empty)
             : result.Hint;
+
+        if (!HasCandidates && InputCode.Length > 0)
+        {
+            // 字母越打越多后词库不再给出候选：清空的是“用于筛选候选的缓冲”，
+            // 已经直接上屏的字母保留在目标里，下一次按键从空缓冲重新开始筛选。
+            InputCode = string.Empty;
+            CodeDisplay = string.Empty;
+            _englishCase.ResetWord();
+            StatusText = "候选已清空，可重新输入字母";
+        }
     }
 
     private void SetPage(int pageIndex, int? pageSize = null)
@@ -2420,8 +2541,10 @@ public partial class PadViewModel : ObservableObject
             InputMode.Pinyin => _pinyinEngine is null ? "拼音词库正在加载…" : PinyinHint,
             InputMode.Stroke => _strokeEngine is null ? "笔画码表正在加载…" : StrokeHint,
             InputMode.EnglishSymbol => _englishEngine is null
-                ? "英文词库正在加载…（仍可直接输入，空格上屏）"
-                : EnglishHint,
+                ? "英文词库正在加载…（字母仍可直接上屏）"
+                : IsEnglishWordMode
+                    ? "单词模式：输入字母，点候选上屏"
+                    : EnglishHint,
             // 手写面板按多文参考图复刻后候选条很窄：这里只放短提示，
             // 冗长的引擎就绪信息放到 ToolTip（RecognizerName），不再挤占候选位。
             InputMode.Handwriting => HandwritingIdleHint,

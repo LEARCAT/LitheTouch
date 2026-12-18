@@ -88,6 +88,12 @@ public enum KeyboardKeyAction
     /// 候选区按两段笔画拼接查词组；上屏或清空后状态自动结束。
     /// </summary>
     GroupWord = 15,
+
+    /// <summary>
+    /// 英文模式专用：字母 / 单词切换。
+    /// 字母模式（默认）字母直接上屏；单词模式走候选词，点候选再上屏。
+    /// </summary>
+    WordModeToggle = 16,
 }
 
 /// <summary>

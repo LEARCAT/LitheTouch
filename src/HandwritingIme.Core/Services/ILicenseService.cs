@@ -24,11 +24,18 @@ public interface ILicenseService
 
     string LicenseIssuedAt { get; }
 
-    /// <summary>年费版到期日（yyyy-MM-dd）；终身版为空。</summary>
+    /// <summary>年费版到期日（yyyy-MM-dd）；标准版 / 旗舰版为空。</summary>
     string LicenseExpiresAt { get; }
 
-    /// <summary>当前生效的是否为年费版授权（用于显示升级终身版入口）。</summary>
+    /// <summary>当前生效的是否为年费版授权（用于显示升级永久版入口）。</summary>
     bool IsAnnualLicense { get; }
+
+    /// <summary>
+    /// 是否可接入第三方手写识别 / 语音后端（PaddleOCR、ONNX、Whisper 等）。
+    /// 仅旗舰版为 true；年费版、标准版、未激活均为 false。
+    /// 视觉类功能（配色 / 图案 / 键盘风格）不受此属性限制，任意授权档位均由 IsActivated 解锁。
+    /// </summary>
+    bool CanUseThirdPartyBackends { get; }
 
     string? ActivatedCode { get; }
 

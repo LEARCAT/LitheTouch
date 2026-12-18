@@ -50,6 +50,7 @@ internal static class NativeMethods
     public const int WmSysKeyUp = 0x0105;
 
     public const int VkControl = 0x11;
+    public const int VkShift = 0x10;
     public const int VkV = 0x56;
     // Win+. 打开 Windows 系统表情 / 符号面板（OEM_PERIOD = 0xBE，左 Win = 0x5B）。
     public const int VkLWin = 0x5B;

@@ -23,7 +23,8 @@ internal static class IconThemeService
     public static string TrayResourceName(IconTone tone) => $"HandwritingIme.Assets.icons.{FileName(tone)}-tray.ico";
 
     /// <summary>创建悬浮球用的 ImageSource；失败返回 null，由调用方保留原图标。</summary>
-    public static ImageSource? TryCreateFloatingImage(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round)
+    /// <summary>创建悬浮球用 ImageSource；displayPixels 为目标物理像素，按它解码避免放大锯齿。</summary>
+    public static ImageSource? TryCreateFloatingImage(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round, int displayPixels = 0)
     {
         try
         {
@@ -32,7 +33,11 @@ internal static class IconThemeService
             image.BeginInit();
             image.UriSource = uri;
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = 128;
+            // 悬浮球源图 256px：按目标物理像素解码，但绝不放大超过原生分辨率。
+            if (displayPixels > 0)
+            {
+                image.DecodePixelWidth = Math.Min(displayPixels, 256);
+            }
             image.EndInit();
             image.Freeze();
             return image;

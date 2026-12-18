@@ -79,6 +79,30 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void RestrictForLicense_AnnualOrStandard_KeepsVisualButClampsThirdPartyBackends()
+    {
+        // 年费版 / 标准版：视觉类功能保留，第三方手写/语音后端夹回系统自带档。
+        var settings = new AppSettings
+        {
+            KeyStyle = KeyStyle.Mechanical,
+            Recognizer = RecognizerKind.PaddleOcr,
+            SpeechBackend = SpeechBackendKind.Whisper,
+            WhisperModelPath = @"C:\models\ggml-small.bin",
+            IconTone = IconTone.Mint,
+            FloatingBallIcon = FloatingBallIcon.MouseVivid,
+        };
+
+        settings.RestrictForLicense(isActivated: true, canUseThirdPartyBackends: false);
+
+        Assert.Equal(KeyStyle.Mechanical, settings.KeyStyle);
+        Assert.Equal(IconTone.Mint, settings.IconTone);
+        Assert.Equal(FloatingBallIcon.MouseVivid, settings.FloatingBallIcon);
+        Assert.Equal(RecognizerKind.WindowsInk, settings.Recognizer);
+        Assert.Equal(SpeechBackendKind.SystemSpeech, settings.SpeechBackend);
+        Assert.Equal(string.Empty, settings.WhisperModelPath);
+    }
+
+    [Fact]
     public void Defaults_AreSensible()
     {
         var settings = new AppSettings();

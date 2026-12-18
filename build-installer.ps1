@@ -1,10 +1,10 @@
 param(
     [string]$IsccPath = "E:\LitheTouch\tools\inno\app\app\ISCC.exe",
-    [string]$OutputDir = "E:\LitheTouch\artifacts\installer"
+    [string]$OutputDir = "E:\LitheTouch-public\artifacts\installer"
 )
 
 $ErrorActionPreference = 'Stop'
-$root = 'E:\LitheTouch'
+$root = 'E:\LitheTouch-public'
 $publishDir = Join-Path $root 'artifacts\publish-final'
 $iss = Join-Path $root 'installer\LitheTouch.iss'
 
@@ -25,8 +25,8 @@ if (-not (Test-Path -LiteralPath $IsccPath)) {
     throw "Inno Setup compiler not found: $IsccPath"
 }
 
-Write-Host '==> Building official application'
-& (Join-Path $root 'build.ps1') -FrameworkDependent -OfficialBuild -OutputDir $publishDir
+Write-Host '==> Building community application'
+& (Join-Path $root 'build.ps1') -OutputDir $publishDir
 if ($LASTEXITCODE -ne 0) { throw 'Application publish failed' }
 
 Write-Host '==> Compiling Inno Setup installer'

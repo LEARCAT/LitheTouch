@@ -46,13 +46,47 @@ internal static class InputSender
     /// 发送一个虚拟键（退格 / 回车等控制键）。这类键不能用 Unicode 字符注入，
     /// 必须用 wVk 才能让目标文本框执行真正的删除 / 换行。
     /// </summary>
-    public static bool SendVirtualKey(int virtualKey)
+    public static bool SendVirtualKey(int virtualKey) => SendVirtualKeys(virtualKey, count: 1);
+
+    /// <summary>
+    /// 带 Shift 发送一个虚拟键（英文大写字母）。组合键必须在同一次 SendInput 中完成，
+    /// 否则 Shift 抬起与字母按下之间可能被目标抢走，大小写会丢失。
+    /// </summary>
+    public static bool SendVirtualKey(int virtualKey, bool shift)
     {
+        if (!shift)
+        {
+            return SendVirtualKey(virtualKey);
+        }
+
         var inputs = new[]
         {
+            CreateVirtualKeyInput(NativeMethods.VkShift, keyUp: false),
             CreateVirtualKeyInput(virtualKey, keyUp: false),
             CreateVirtualKeyInput(virtualKey, keyUp: true),
+            CreateVirtualKeyInput(NativeMethods.VkShift, keyUp: true),
         };
+
+        return Send(inputs);
+    }
+
+    /// <summary>
+    /// 连续发送同一个虚拟键 N 次（英文候选替换时一次性删除已上屏字母）。
+    /// 合并为一次 SendInput 可避免 Java AWT 目标被密集按键消息冲垮。
+    /// </summary>
+    public static bool SendVirtualKeys(int virtualKey, int count)
+    {
+        if (count <= 0)
+        {
+            return true;
+        }
+
+        var inputs = new NativeMethods.INPUT[count * 2];
+        for (var i = 0; i < count; i++)
+        {
+            inputs[i * 2] = CreateVirtualKeyInput(virtualKey, keyUp: false);
+            inputs[(i * 2) + 1] = CreateVirtualKeyInput(virtualKey, keyUp: true);
+        }
 
         return Send(inputs);
     }

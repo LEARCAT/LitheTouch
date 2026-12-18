@@ -875,7 +875,7 @@
                                                       DisplayMemberPath="Label"
                                                       SelectedValuePath="Value"
                                                       SelectedValue="{Binding Recognizer}"
-                                                      IsEnabled="{Binding IsActivated}"
+                                                      IsEnabled="{Binding CanUseThirdPartyBackends}"
                                                       Width="150" />
                                         </Grid>
                                         <TextBlock Text="{Binding RecognizerLicenseHint}"
@@ -891,7 +891,7 @@
                                         <TextBox Style="{StaticResource SettingTextBox}"
                                                  Margin="0,8,0,0"
                                                  Text="{Binding PaddleOcrEndpoint, UpdateSourceTrigger=PropertyChanged}"
-                                                 IsEnabled="{Binding IsActivated}"
+                                                 IsEnabled="{Binding CanUseThirdPartyBackends}"
                                                  ToolTip="默认 http://127.0.0.1:8868/ocr" />
                                         <TextBlock Text="模型外置不入库：运行 tools/start-paddleocr.ps1 启动本地识别服务（rec-only 手写模型）。未启动时双引擎自动只用 Windows Ink。"
                                                    Style="{StaticResource SettingHint}" Margin="0,6,0,0" />
@@ -1068,13 +1068,13 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBox Style="{StaticResource SettingTextBox}"
                                                      Text="{Binding WhisperModelPath, UpdateSourceTrigger=PropertyChanged}"
-                                                     IsEnabled="{Binding IsActivated}"
+                                                     IsEnabled="{Binding CanUseThirdPartyBackends}"
                                                      ToolTip="例如 C:\models\ggml-small.bin" />
                                             <Button Grid.Column="1"
                                                     Content="浏览…"
                                                     Style="{StaticResource FooterButton}"
                                                     Margin="8,0,0,0"
-                                                    IsEnabled="{Binding IsActivated}"
+                                                    IsEnabled="{Binding CanUseThirdPartyBackends}"
                                                     Click="OnBrowseWhisperModel" />
                                         </Grid>
                                         <TextBlock Text="{Binding WhisperLicenseHint}"
@@ -1306,6 +1306,14 @@
                                             <TextBlock Text="3、网卡（含虚拟网卡）与外接移动存储不参与机器码计算，插拔这些设备不会影响授权。"
                                                        Style="{StaticResource SettingHint}" Margin="0,0,0,6" />
                                             <TextBlock Text="4、授权验证完全在本机完成，软件不联网、不上传机器码或使用数据。卸载前如需换机，请保留授权码以便联系作者重新签发。"
+                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,6" />
+                                            <TextBlock Text="5、官方版提供三档授权（本开源社区版不含授权功能，请在官方版激活）："
+                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,4" />
+                                            <TextBlock Text="　　· 年费版：一年有效，开放悬浮图标配色与图案、键盘风格；不含第三方后端能力。"
+                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,4" />
+                                            <TextBlock Text="　　· 标准版：永久有效，开放悬浮图标配色与图案、键盘风格；不含第三方后端能力。"
+                                                       Style="{StaticResource SettingHint}" Margin="0,0,0,4" />
+                                            <TextBlock Text="　　· 旗舰版：永久有效，除视觉功能外额外开放第三方手写识别后端与语音后端接入能力。"
                                                        Style="{StaticResource SettingHint}" />
                                         </StackPanel>
                                     </ScrollViewer>
