@@ -39,15 +39,18 @@ public sealed class WindowsInkRecognizer : IRecognizer
     /// <summary>保留原类型名以免破坏现有工厂/调用方；展示名改为实际后端。</summary>
     public string Name => "Tablet PC 手写识别";
 
-    public Task<RecognizerAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken = default)
+    public async Task<RecognizerAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken = default)
     {
+        // 异步等待后台 STA 线程完成 COM 初始化，不再同步阻塞 UI 线程。
+        await _worker.InitializationTask.ConfigureAwait(true);
+
         if (_worker.InitializationError is not null)
         {
-            return Task.FromResult(RecognizerAvailability.Unavailable(
-                $"Tablet PC 识别器初始化失败：{_worker.InitializationError}。请确认系统已安装 Tablet PC 组件与中文手写识别器。"));
+            return RecognizerAvailability.Unavailable(
+                $"Tablet PC 识别器初始化失败：{_worker.InitializationError}。请确认系统已安装 Tablet PC 组件与中文手写识别器。");
         }
 
-        return Task.FromResult(RecognizerAvailability.Available($"已就绪：{_worker.RecognizerName}"));
+        return RecognizerAvailability.Available($"已就绪：{_worker.RecognizerName}");
     }
 
     public async Task<CoreRecognitionResult> RecognizeAsync(
@@ -66,6 +69,9 @@ public sealed class WindowsInkRecognizer : IRecognizer
         {
             return CoreRecognitionResult.Empty("笔迹为空，请重新书写");
         }
+
+        // 异步等待 COM 初始化完成，再判断是否缺识别器；不再依赖构造时的同步等待。
+        await _worker.InitializationTask.ConfigureAwait(true);
 
         if (_worker.InitializationError is not null)
         {
@@ -291,7 +297,8 @@ public sealed class WindowsInkRecognizer : IRecognizer
     private sealed class StaRecognizerWorker
     {
         private readonly BlockingCollection<Action> _queue = new(new ConcurrentQueue<Action>());
-        private readonly ManualResetEventSlim _ready = new(false);
+        private readonly TaskCompletionSource<bool> _ready =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Thread _thread;
         private Recognizer? _recognizer;
 
@@ -304,8 +311,10 @@ public sealed class WindowsInkRecognizer : IRecognizer
             };
             _thread.SetApartmentState(ApartmentState.STA);
             _thread.Start();
-            _ready.Wait();
         }
+
+        /// <summary>后台 STA 线程完成 COM 初始化后完成；调用方据此异步等待，不阻塞 UI 线程。</summary>
+        public Task InitializationTask => _ready.Task;
 
         public string? InitializationError { get; private set; }
 
@@ -362,7 +371,7 @@ public sealed class WindowsInkRecognizer : IRecognizer
             }
             finally
             {
-                _ready.Set();
+                _ready.TrySetResult(true);
             }
 
             foreach (var work in _queue.GetConsumingEnumerable())

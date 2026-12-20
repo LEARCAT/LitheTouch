@@ -17,6 +17,8 @@
             <Setter Property="Foreground" Value="{DynamicResource KeyForeground}" />
             <Setter Property="Background" Value="{DynamicResource KeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource KeyBorderBrush}" />
+            <Setter Property="controls:KeyCapAssist.SideBrush" Value="{DynamicResource KeySideBrush}" />
+            <Setter Property="controls:KeyCapAssist.SideDarkBrush" Value="{DynamicResource KeySideDarkBrush}" />
             <!-- 圆角 / 描边 / 投影由按键皮肤字典（Skin*）统一给出，切换样式即时生效且明暗主题兼容。 -->
             <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
             <Setter Property="Cursor" Value="Hand" />
@@ -40,6 +42,18 @@
                                     CornerRadius="{DynamicResource SkinKeyCorner}"
                                     Margin="{DynamicResource SkinKeyShadowMargin}"
                                     SnapsToDevicePixels="True" />
+                            <!-- 立体键帽侧壁：实色圆角底座 + 深色描边，键面四周缩进盖住后露出实体侧面。
+                                 SideBrush 由每类键的 Style 通过附加属性给出（字母/功能/编辑/回车各自配色）。
+                                 老皮肤 SideEnabled=False 时整层不绘制，外观与原来完全一致。 -->
+                            <controls:KeyCap3D x:Name="SideCap"
+                                    SideBrush="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.SideBrush)}"
+                                    SideDarkBrush="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.SideDarkBrush)}"
+                                    StrokeBrush="{DynamicResource SkinKeySideStroke}"
+                                    StrokeThickness="{DynamicResource SkinKeySideStrokeThickness}"
+                                    CornerRadius="{DynamicResource SkinKeyCorner}"
+                                    FaceInset="{DynamicResource SkinKeyFaceMargin}"
+                                    Enabled="{DynamicResource SkinKeySideEnabled}"
+                                    Margin="{DynamicResource SkinKeySideMargin}" />
                             <Border x:Name="Bd"
                                     Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
@@ -49,6 +63,16 @@
                                     Padding="{TemplateBinding Padding}"
                                     SnapsToDevicePixels="True">
                                 <Grid>
+                                    <!-- 贴图键帽：素材自带侧壁/顶面/光影，盖住键面渐变；老皮肤资源缺失时透明，外观不变。 -->
+                                    <Border Background="{DynamicResource KeyCapImageBrush}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            SnapsToDevicePixels="True" />
+                                    <!-- 功能键色调：贴图皮肤里 TintBrush 是预烘焙的 tint 贴图（alpha 已按
+                                         键帽形状裁好），直接铺即可，无需 OpacityMask 运行时遮罩合成。
+                                         老皮肤未设 tint 时透明，外观不变。 -->
+                                    <Border Background="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.TintBrush)}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            SnapsToDevicePixels="True" />
                                     <ContentPresenter HorizontalAlignment="Center"
                                                       VerticalAlignment="Center" />
                                 </Grid>
@@ -99,6 +123,10 @@
             <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
+            <Setter Property="controls:KeyCapAssist.SideBrush" Value="{DynamicResource ModifierKeySideBrush}" />
+            <Setter Property="controls:KeyCapAssist.SideDarkBrush" Value="{DynamicResource ModifierKeySideDarkBrush}" />
+            <!-- 贴图皮肤：加深一档的半透明色调（老皮肤资源缺失时透明）。 -->
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ModifierKeyTint}" />
         </Style>
 
         <!-- 英文「单词」开关的激活态：复用每套皮肤都定义的回车键配色，
@@ -107,6 +135,9 @@
             <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
+            <!-- 激活态单独用 ActiveModifierTint 高亮，不复用回车键 tint
+                 （藕粉皮肤里功能键底色已全部透明，避免把激活态也一起抹掉）。 -->
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ActiveModifierTint}" />
         </Style>
 
         <!-- 编辑键：退格 —— 参考图里同样偏灰，图标为深色线框。 -->
@@ -114,6 +145,10 @@
             <Setter Property="Background" Value="{DynamicResource ActionKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ActionKeyBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource ActionKeyForeground}" />
+            <Setter Property="controls:KeyCapAssist.SideBrush" Value="{DynamicResource ActionKeySideBrush}" />
+            <Setter Property="controls:KeyCapAssist.SideDarkBrush" Value="{DynamicResource ActionKeySideDarkBrush}" />
+            <!-- 贴图皮肤：退格做深玫红一档（老皮肤资源缺失时透明）。 -->
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ActionKeyTint}" />
         </Style>
 
         <!-- 回车键：独立配色，彩色功能键皮肤里用醒目的黄 / 蓝 / 青色。 -->
@@ -121,23 +156,24 @@
             <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
+            <Setter Property="controls:KeyCapAssist.SideBrush" Value="{DynamicResource EnterKeySideBrush}" />
+            <Setter Property="controls:KeyCapAssist.SideDarkBrush" Value="{DynamicResource EnterKeySideDarkBrush}" />
+            <!-- 贴图皮肤：回车做深玫红一档（老皮肤资源缺失时透明）。 -->
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource EnterKeyTint}" />
         </Style>
     </UserControl.Resources>
 
     <!-- 精简：键盘底板不画线框，靠渐变底色与面板区分，避免多层嵌套框。 -->
     <Border x:Name="Chrome"
             Background="{DynamicResource KeyboardBackdropBrush}"
-            BorderThickness="0"
-            CornerRadius="8"
+            BorderBrush="{DynamicResource KeyboardBackdropBorderBrush}"
+            BorderThickness="{DynamicResource KeyboardBackdropBorderThickness}"
+            CornerRadius="{DynamicResource KeyboardBackdropCorner}"
             controls:RoundedClip.Radius="8"
-            IsManipulationEnabled="True"
-            ManipulationCompleted="OnKeyboardManipulationCompleted"
-            PreviewMouseLeftButtonDown="OnSymbolDragStart"
-            PreviewMouseLeftButtonUp="OnSymbolDragEnd"
             PreviewMouseWheel="OnKeyboardMouseWheel">
         <!-- 外边距与行高由 VirtualKeyboardLayouts.Measure 统一给出，
-             行宽严格等于可用宽度，按键按比例缩放，不出现滚动条、裁切或文字溢出。 -->
-        <!-- 不再有 ScrollViewer：任何面板宽度下都整块等比缩放，绝不出现滚动条或裁切。 -->
+             行宽严格等于可用宽度，按键按比例缩放，不出现裁切或文字溢出。
+             符号面的连续滚动 ScrollViewer 由代码在 RowsHost 内动态创建（触摸跟手、可停任意行）。 -->
         <StackPanel x:Name="RowsHost" />
     </Border>
 </UserControl>

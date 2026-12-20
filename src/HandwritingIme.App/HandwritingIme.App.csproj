@@ -12,9 +12,9 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>HandwritingIme.App</RootNamespace>
     <AssemblyName>HandwritingIme</AssemblyName>
-    <Version>0.1.6</Version>
-    <AssemblyVersion>0.1.6.0</AssemblyVersion>
-    <FileVersion>0.1.6.0</FileVersion>
+    <Version>0.1.7</Version>
+    <AssemblyVersion>0.1.7.0</AssemblyVersion>
+    <FileVersion>0.1.7.0</FileVersion>
     <!-- exe 文件图标：石墨色手写笔（与托盘回退图标一致，资源管理器中可见）。 -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -72,6 +72,9 @@
     <EmbeddedResource Include="Assets\app.ico" LogicalName="HandwritingIme.Assets.app.ico" />
 
     <!-- 轻格分窗 11 种主题色的悬浮球 PNG（WPF Image 资源）与托盘 ICO（原生 HICON）。 -->
+    <Resource Include="Assets\keycaps\lotuspink.png" />
+    <Resource Include="Assets\keycaps\lotuspink_tint_modifier.png" />
+    <Resource Include="Assets\keycaps\lotuspink_tint_action.png" />
     <Resource Include="Assets\icons\tone-blue-floating.png" />
     <Resource Include="Assets\icons\tone-blue-floating-square.png" />
     <Resource Include="Assets\icons\tone-green-floating.png" />

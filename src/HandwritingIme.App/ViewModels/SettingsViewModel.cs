@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -167,6 +167,7 @@ public partial class SettingsViewModel : ObservableObject
         new Choice<KeyStyle>(KeyStyle.SlateFunction, "深灰功能键"),
         new Choice<KeyStyle>(KeyStyle.BaiduWhite, "百度灰白"),
         new Choice<KeyStyle>(KeyStyle.CreamNine, "九宫格米白"),
+        new Choice<KeyStyle>(KeyStyle.LotusPink, "藕粉柔"),
     };
 
     public IReadOnlyList<Choice<InjectionMethod>> InjectionOptions { get; } = new[]

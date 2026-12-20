@@ -46,7 +46,10 @@ public partial class HandwritingPadWindow : Window
     private int _activeTouchId = -1;
     private Point _activeTouchStart;
     private ButtonBase? _activeTouchButton;
+    private long _activeTouchAt;
     private const double TouchTapThreshold = 14; // DIP
+    // 触摸抬起被 Panning 吞掉时，超时后允许下一根手指重新接管，避免"要等一会"才能滑动。
+    private const long TouchStateTimeoutMs = 600;
 
     public HandwritingPadWindow(PadViewModel viewModel)
     {
@@ -117,7 +120,10 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnSymbolCategoryDragStart(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || SymbolCategoryScroller.ScrollableWidth <= 1)
+        // 不再用 ScrollableWidth <= 1 提前返回：点过符号键后上一屏布局可能处于瞬态、
+        // ScrollableWidth 短暂为 0，会让紧接的横滑"没反应、要等一会"。这里只认鼠标左键，
+        // 真正能否滚动交给 ScrollToHorizontalOffset 自行夹取，拖动始终可用。
+        if (e.ChangedButton != MouseButton.Left)
         {
             return;
         }
@@ -172,12 +178,7 @@ public partial class HandwritingPadWindow : Window
 
         if (_categoryDragMoved)
         {
-            var dragDelta = _categoryDragLastX - _categoryDragStartX;
-            if (Math.Abs(dragDelta) >= 24)
-            {
-                StepSymbolCategory(dragDelta < 0 ? 1 : -1);
-            }
-
+            // 拖动分类栏只滚动视图，不切换分类；分类只能点选（用户要求）。
             _categoryDragMoved = false;
             _categoryClickIndex = null;
         }
@@ -238,19 +239,6 @@ public partial class HandwritingPadWindow : Window
         _viewModel.SelectSymbolCategoryCommand.Execute(next);
     }
 
-    /// <summary>触摸横向滑动：滑过半格即切换一组分类。</summary>
-    private void OnSymbolCategoryManipulationCompleted(object sender, ManipulationCompletedEventArgs e)
-    {
-        var translation = e.TotalManipulation.Translation.X;
-        if (Math.Abs(translation) < 24)
-        {
-            return;
-        }
-
-        StepSymbolCategory(translation < 0 ? 1 : -1);
-        e.Handled = true;
-    }
-
     /// <summary>滚动位置变化时更新两端箭头可用态（到第一组 / 最后一组置灰）。</summary>
     private void OnSymbolCategoryScrollChanged(object sender, ScrollChangedEventArgs e)
     {
@@ -274,14 +262,38 @@ public partial class HandwritingPadWindow : Window
     /// <summary>设置窗口打开期间由 App 置位：此时 ShowPad 不再把自己重新顶到最上层。</summary>
     public bool SuppressTopmost { get; set; }
 
-    /// <summary>在鼠标位置附近显示（不抢焦点）；用户手动拖动过面板后保持其位置。</summary>
-    public void ShowPad()
+    /// <summary>
+    /// 显示手写板。positionNearCursor=true（"显示在点击位置"开关打开）时，
+    /// 每次显示都重新定位到光标 / 点击位置附近（不抢焦点）——即"一直跟随"。
+    /// 关闭时不重新定位，保留用户手动拖动后的位置。
+    /// </summary>
+    public void ShowPad(bool positionNearCursor = true)
     {
-        if (!_userMoved)
+        if (positionNearCursor && WindowInterop.TryGetCursorPosition(out var cx, out var cy))
         {
-            PositionNearCursor();
+            PlaceAtScreenPoint(cx, cy);
         }
 
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        KeepOnScreen();
+        if (!SuppressTopmost)
+        {
+            WindowInterop.BringToTopWithoutActivation(this);
+        }
+        _viewModel.OnPadShown();
+    }
+
+    /// <summary>
+    /// 显示在指定屏幕坐标（物理像素）附近。面板已显示时点击了另一个输入框，
+    /// 用这个方法把手写板重新定位到新点击处，实现"一直跟随点击位置"。
+    /// </summary>
+    public void ShowPadAt(int screenX, int screenY)
+    {
+        PlaceAtScreenPoint(screenX, screenY);
         if (!IsVisible)
         {
             Show();
@@ -368,17 +380,27 @@ public partial class HandwritingPadWindow : Window
 
     /// <summary>
     /// 触摸按下：记录触点起点与命中的按钮，供抬起时判定"轻点"。
-    /// 不处理 e.Handled，画布书写 / 手势翻页仍照常进行。
+    /// 不处理 e.Handled，画布书写与其它手势仍照常进行。
     /// </summary>
     private void OnWindowTouchDown(object sender, TouchEventArgs e)
     {
         // 只跟踪第一根手指；多指交给 Manipulation（缩放 / 翻页）处理。
-        if (_activeTouchId != -1)
+        // 若上一根手指的 TouchUp 被 ScrollViewer 的 Panning 吞掉，状态会卡住，
+        // 导致后续横滑 / 轻点"没反应、要等一会"。超时则直接让新手指接管。
+        if (_activeTouchId != -1
+            && NmCompat.TickCount64 - _activeTouchAt < TouchStateTimeoutMs)
         {
             return;
         }
 
+        if (_activeTouchId != -1)
+        {
+            // 复位上一段卡住的状态，避免交互锁计数失衡。
+            (Application.Current as App)?.EndPadInteraction();
+        }
+
         _activeTouchId = e.TouchDevice.Id;
+        _activeTouchAt = NmCompat.TickCount64;
         _activeTouchStart = e.GetTouchPoint(this).Position;
         _activeTouchButton = FindButtonAncestor(e.OriginalSource as DependencyObject);
         (Application.Current as App)?.BeginPadInteraction();
@@ -401,31 +423,24 @@ public partial class HandwritingPadWindow : Window
         _activeTouchButton = null;
         (Application.Current as App)?.EndPadInteraction();
 
+        var end = e.GetTouchPoint(this).Position;
+        var dx = end.X - start.X;
+        var dy = end.Y - start.Y;
+        var moved = (dx * dx + dy * dy) > TouchTapThreshold * TouchTapThreshold;
+
         if (button is null || !button.IsEnabled)
         {
             return;
         }
 
-        var end = e.GetTouchPoint(this).Position;
-        var dx = end.X - start.X;
-        var dy = end.Y - start.Y;
-        // 位移超过阈值视为滑动（翻页 / 拖动），不触发点击。
-        if ((dx * dx + dy * dy) > TouchTapThreshold * TouchTapThreshold)
+        // 位移超过阈值视为滑动，不触发点击。
+        if (moved)
         {
             return;
         }
 
         InvokeButtonClick(button);
         e.Handled = true;
-    }
-
-    private void OnWindowTouchCancel(object sender, TouchEventArgs e)
-    {
-        if (e.TouchDevice.Id == _activeTouchId)
-        {
-            _activeTouchId = -1;
-            _activeTouchButton = null;
-        }
     }
 
     /// <summary>从触点向上找最近的按钮；找不到（画布 / 空白处）返回 null。</summary>
@@ -661,13 +676,8 @@ public partial class HandwritingPadWindow : Window
         base.OnLostMouseCapture(e);
     }
 
-    private void PositionNearCursor()
+    private void PlaceAtScreenPoint(int cursorX, int cursorY)
     {
-        if (!WindowInterop.TryGetCursorPosition(out var cursorX, out var cursorY))
-        {
-            return;
-        }
-
         var workAreaPixels = WindowInterop.GetWorkingAreaPixels(cursorX, cursorY);
         var scale = WindowInterop.GetScaleFactorAt(cursorX, cursorY);
         if (scale <= 0)

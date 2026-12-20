@@ -1,4 +1,4 @@
-using HandwritingIme.Core.Models;
+﻿using HandwritingIme.Core.Models;
 
 namespace HandwritingIme.Core.Services;
 

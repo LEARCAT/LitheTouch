@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using HandwritingIme.Core.Models;
 using HandwritingIme.Core.Services;
 
@@ -29,6 +29,7 @@ public static class KeyStyleService
                 KeyStyle.SlateFunction => "SlateFunction.xaml",
                 KeyStyle.BaiduWhite => "BaiduWhite.xaml",
                 KeyStyle.CreamNine => "CreamNine.xaml",
+                KeyStyle.LotusPink => "LotusPink.xaml",
                 _ => "Classic.xaml",
             };
             return TryApply(fileName);
@@ -52,6 +53,17 @@ public static class KeyStyleService
             $"pack://application:,,,/HandwritingIme;component/Views/Themes/KeyStyles/{fileName}",
             UriKind.Absolute);
         var dictionary = new ResourceDictionary { Source = uri };
+
+        // 冻结贴图类画刷：ImageBrush 的 ImageSource 冻结后可跨线程安全共享，
+        // WPF 每帧渲染无需对可冻结对象做克隆/变更检测，降低按键动画期间的开销。
+        // 只冻结 ImageBrush（键帽贴图），不碰 SolidColorBrush 等可能被动态改色的资源。
+        foreach (var value in dictionary.Values)
+        {
+            if (value is System.Windows.Media.ImageBrush brush && brush.CanFreeze)
+            {
+                brush.Freeze();
+            }
+        }
 
         // 先加后删：即使新字典加载失败，也不会出现 Skin* 资源整体缺失的空窗。
         var merged = app.Resources.MergedDictionaries;

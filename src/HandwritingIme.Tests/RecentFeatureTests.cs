@@ -1,4 +1,4 @@
-using HandwritingIme.Core.Models;
+﻿using HandwritingIme.Core.Models;
 using HandwritingIme.Core.Services;
 using Xunit;
 
@@ -93,6 +93,7 @@ public class RecentFeatureTests
     [InlineData(KeyStyle.Classic, ThemeMode.Light)]
     [InlineData(KeyStyle.ColorfulLight, ThemeMode.Light)]
     [InlineData(KeyStyle.CreamNine, ThemeMode.Light)]
+    [InlineData(KeyStyle.LotusPink, ThemeMode.Light)]
     public void AutoTheme_ResolvesByKeyStyle(KeyStyle style, ThemeMode expected)
         => Assert.Equal(expected, ThemeResolver.Resolve(ThemeMode.Auto, style));
 

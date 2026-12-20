@@ -55,9 +55,6 @@ public static class VirtualKeyboardLayouts
     /// <summary>笔画面的五个笔画键：比普通键宽 1.4 倍（参考图里“一”明显比“丨/丿”宽，这里取统一 2.4 键宽）。</summary>
     public const int StrokeKeyWeight = 24;
 
-    private const string T9Letters =
-        "abc|def|ghi|jkl|mno|pqrs|tuv|wxyz";
-
     /// <summary>参考图 9 键 / 笔画面最左的竖排标点列：前三行里堆 4 个可点小格。</summary>
     private static readonly VirtualKeyboardKey PunctuationStackKey = new(
         "，。！？",
@@ -277,9 +274,9 @@ public static class VirtualKeyboardLayouts
     }
 
     /// <summary>
-    /// 标点 / 符号面板：4 行 × 6 列符号 + 1 行 6 个功能键，凑满 6×5 网格。
-    /// 顶部分类由 <paramref name="categoryIndex"/> 决定；◀▶ 只改变
-    /// <paramref name="symbolPageIndex"/>（当前分类内的页码），不会切到下一个分类。
+    /// 标点 / 符号面板：一个分类的全部符号铺成 6 列 × N 行，放在垂直滚动区里连续滚动
+    /// （触摸上下滑动可在任意一行停住，而不是翻页）；底部固定 1 行 6 个功能键。
+    /// 顶部分类由 <paramref name="categoryIndex"/> 决定，点分类才切换分组。
     /// </summary>
     public static VirtualKeyboardPage BuildSymbols(
         int categoryIndex,
@@ -290,30 +287,31 @@ public static class VirtualKeyboardLayouts
         var category = NmCompat.Clamp(categoryIndex, 0, SymbolPageCount - 1);
         var pageCount = SymbolCatalog.PageCountOf(category);
         var page = NmCompat.Clamp(symbolPageIndex, 0, pageCount - 1);
+        // 固定 4 行 × 6 列分页：一页 24 个符号，◀▶ 一次翻一页（4 行）。
         var symbols = SymbolCatalog.PageOf(category, page);
         var rows = new List<VirtualKeyRow>();
 
-        for (var row = 0; row < 4; row++)
+        // 4 行 × 6 列，空位用占位键补齐（保持列宽一致）。
+        const int symbolRows = 4;
+        const int columnCount = 6;
+        for (var row = 0; row < symbolRows; row++)
         {
-            var keys = new List<VirtualKeyboardKey>(6);
-            for (var column = 0; column < 6; column++)
+            var keys = new List<VirtualKeyboardKey>(columnCount);
+            for (var column = 0; column < columnCount; column++)
             {
-                var symbol = symbols[(row * 6) + column];
-                // 最后一页不足 24 个时的空位：只占格，不生成可点按键。
+                var symbol = symbols[(row * columnCount) + column];
                 if (string.IsNullOrEmpty(symbol))
                 {
                     keys.Add(Spacer(10));
                     continue;
                 }
-
                 // 符号页是显式选择，中文页就输出全角、英文页就输出半角，不再二次转换。
                 keys.Add(new VirtualKeyboardKey(symbol, KeyboardKeyAction.Text, symbol, Ascii: symbol));
             }
-
             rows.Add(Row(keys.ToArray()));
         }
 
-        // 功能键行与网格同列宽：6 个键各占 1 列（不再用 30 / 12 / 16 之类的混合权重）。
+        // 功能键行与网格同列宽：6 个键各占 1 列，固定在滚动区下方不随符号滚动。
         rows.Add(Row(
             new VirtualKeyboardKey("◀", KeyboardKeyAction.PagePrevious),
             new VirtualKeyboardKey("▶", KeyboardKeyAction.PageNext),
@@ -427,6 +425,8 @@ public static class VirtualKeyboardLayouts
         var units = Math.Max(1, PageUnits(page));
         var unit = available / units;
 
+        // 符号页固定 4 行符号 + 1 行功能键 = 5 行，与字母页同高；
+        // 小面板下统一压缩键高把 5 行放全，不滚动、不裁切。
         var rows = Math.Max(1, page.Rows.Count);
 
         // 底部外边距保持不变；贴合面板时把顶部外边距收窄，并压缩行间距，
@@ -448,7 +448,11 @@ public static class VirtualKeyboardLayouts
         if (targetPanelHeight > 0)
         {
             var heightForKeys = targetPanelHeight - (topPadding + padding) - ((rows - 1) * gap);
-            keyHeight = Math.Max(MinimumKeySize, Math.Round(heightForKeys / rows, 1));
+            // 符号页固定 4 行符号 + 1 行功能键，最小面板（480×320）下要放全 5 行，
+            // 允许键高压到触屏下限以下（26），否则 5×40 会超出面板被裁切。
+            // 其它面仍守住 40 的触屏命中下限。
+            var minKey = page.Layout == VirtualKeyboardLayout.Symbols ? 26 : MinimumKeySize;
+            keyHeight = Math.Max(minKey, Math.Round(heightForKeys / rows, 1));
         }
         else
         {

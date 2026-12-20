@@ -1,5 +1,5 @@
 ﻿#define AppName "轻格手写 LitheTouch"
-#define AppVersion "0.1.6"
+#define AppVersion "0.1.7"
 #define AppPublisher "LiteSoft"
 #define AppExeName "LitheTouch.exe"
 
@@ -112,6 +112,7 @@ function SilentUninstallAt(RootKey: Integer): Boolean;
 var
   Cmd, Exe: String;
   ErrorCode: Integer;
+  WaitTick: Integer;
 begin
   Result := False;
   if not RegKeyExists(RootKey, LitheUninstallKey) then
@@ -120,8 +121,19 @@ begin
     Exit;
 
   Exe := StripQuotes(Cmd);
-  if (Exe = '') or (not FileExists(Exe)) then
+  if (Exe = '') then
     Exit;
+
+  { 卸载程序文件已不存在：说明安装目录被删除/清理后只剩注册表残留键
+    （例如上次卸载不彻底或手动清理过目录）。旧版实际上已经不在，
+    这里直接删除残留键视为卸载成功，避免误报「自动卸载失败」卡死安装。
+    用户数据位于 %APPDATA%\LitheTouch，不受影响。 }
+  if not FileExists(Exe) then
+  begin
+    RegDeleteKeyIncludingSubkeys(RootKey, LitheUninstallKey);
+    Result := not RegKeyExists(RootKey, LitheUninstallKey);
+    Exit;
+  end;
 
   { 先结束可能正在运行的主程序：早期版本的卸载程序没有这段逻辑，
     否则 exe 被占用会导致旧版卸载不干净。 }
@@ -131,8 +143,18 @@ begin
 
   if Exec(Exe, '/SILENT /NORESTART /NOCANCEL', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
   begin
-    Sleep(800);
-    { 卸载程序成功退出时会删掉自己的卸载注册表键，以此判定卸载是否成功。 }
+    { 轮询等待卸载注册表键消失，最多 2 秒；卸载程序通常立即删除该键并提前退出，
+      慢机器 / 杀软扫描时留足余量，避免误判卸载失败。 }
+    for WaitTick := 1 to 20 do
+    begin
+      if not RegKeyExists(RootKey, LitheUninstallKey) then
+        Break;
+      Sleep(100);
+    end;
+    { 卸载程序成功退出时会删掉自己的卸载注册表键。若进程已退出但键仍残留
+      （例如杀软拦截删键），手动清除，保证覆盖升级不被旧版本残留键阻塞。 }
+    if RegKeyExists(RootKey, LitheUninstallKey) then
+      RegDeleteKeyIncludingSubkeys(RootKey, LitheUninstallKey);
     Result := not RegKeyExists(RootKey, LitheUninstallKey);
   end;
 end;

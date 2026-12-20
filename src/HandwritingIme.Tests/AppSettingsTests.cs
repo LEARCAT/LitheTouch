@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using HandwritingIme.Core.Models;
 using Xunit;
 
@@ -18,6 +18,7 @@ public class AppSettingsTests
     [InlineData(KeyStyle.SlateFunction)]
     [InlineData(KeyStyle.BaiduWhite)]
     [InlineData(KeyStyle.CreamNine)]
+    [InlineData(KeyStyle.LotusPink)]
     public void KeyStyle_SurvivesNormalizeCloneAndJson(KeyStyle style)
     {
         var normalized = new AppSettings { KeyStyle = style }.Normalize();

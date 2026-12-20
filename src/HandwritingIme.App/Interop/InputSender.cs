@@ -105,23 +105,6 @@ internal static class InputSender
         }
     }
 
-    /// <summary>
-    /// 模拟 Win+. 打开 Windows 系统表情 / 符号面板。
-    /// 面板打开后，用户点选的符号会输入到当前前台窗口——调用前需先把上屏目标设为前台。
-    /// </summary>
-    public static bool OpenSystemSymbolPanel()
-    {
-        var inputs = new[]
-        {
-            CreateVirtualKeyInput(NativeMethods.VkLWin, keyUp: false),
-            CreateVirtualKeyInput(NativeMethods.VkOemPeriod, keyUp: false),
-            CreateVirtualKeyInput(NativeMethods.VkOemPeriod, keyUp: true),
-            CreateVirtualKeyInput(NativeMethods.VkLWin, keyUp: true),
-        };
-
-        return Send(inputs);
-    }
-
     private static NativeMethods.INPUT CreateUnicodeInput(char ch, bool keyUp)
     {
         var flags = NativeMethods.KeyeventfUnicode;

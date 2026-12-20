@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HandwritingIme.App.Services;
 using HandwritingIme.App.ViewModels;
 using HandwritingIme.Core.Models;
@@ -22,10 +23,6 @@ public partial class VirtualKeyboard : UserControl
     private int _symbolCategory;
     private int _symbolSubPage;
     private bool _shift;
-    private bool _symbolDragActive;
-    private bool _symbolDragMoved;
-    private double _symbolDragStartY;
-
     /// <summary>
     /// 拉伸面板期间挂起键帽重建：窗口宽高由 HeightChanged 直接同步、始终跟手，
     /// 但逐帧 Clear + 重建 60 多个按钮是卡顿主因。松手后调用 <see cref="ResumeRebuild"/> 重排一次即可。
@@ -169,35 +166,88 @@ public partial class VirtualKeyboard : UserControl
 
         var keyHeight = metrics.KeySize;
         var gap = metrics.Gap;
+        var padLeft = metrics.Padding;
+        var padTop = metrics.TopPadding > 0 ? metrics.TopPadding : metrics.Padding;
+        var padRight = metrics.Padding;
+        var padBottom = metrics.Padding;
+        var contentWidth = metrics.ContentWidth;
         var unit = metrics.Unit;
 
-        // 上下留白可不等：贴合面板时顶部收窄（把候选栏下方的空白让给按键），
-        // 底部维持原值不变；TopPadding 为 0（非贴合调用）时退化为上下对称。
-        Chrome.Padding = new Thickness(
-            metrics.Padding,
-            metrics.TopPadding > 0 ? metrics.TopPadding : metrics.Padding,
-            metrics.Padding,
-            metrics.Padding);
+        // 贴图皮肤（键帽素材自带侧壁/描边、需铺满格子）：把间距与外边距都压到最小，
+        // 让按键填满整块外框（四周只留 1px，配合边框与外框圆角）。老皮肤无此资源，
+        // 沿用原几何、外观不变。所有键盘面（字母/9键/数字/符号/笔画）共用此路径。
+        var usesImageCap = false;
+        if (Application.Current is not null)
+        {
+            if (Application.Current.Resources.Contains("KeyCapImageBrush")) usesImageCap = true;
+            foreach (var d in Application.Current.Resources.MergedDictionaries)
+            {
+                if (d.Contains("KeyCapImageBrush")) { usesImageCap = true; break; }
+            }
+        }
+        if (usesImageCap)
+        {
+            const double skinPad = 1;
+            gap = 1;
+            padLeft = padRight = padTop = padBottom = skinPad;
+            contentWidth = Math.Max(1, panelWidth - (padLeft + padRight));
+            unit = contentWidth / Math.Max(1, (int)Math.Round(VirtualKeyboardLayouts.PageUnits(page)));
+
+            // 纵向同样填满：用目标高度反推键高，把省下的外边距全部让给按键。
+            // 符号页固定 4 行符号 + 1 行功能键 = 5 行，与字母页同高；
+            // 小面板下允许压到 26 放全 5 行，其它面守 40 触屏下限。
+            var targetH = _viewModel?.KeyboardTargetHeight ?? 0;
+            if (targetH > 0)
+            {
+                var borderV = Chrome.BorderThickness.Top + Chrome.BorderThickness.Bottom;
+                var isSymbols = page.Layout == VirtualKeyboardLayout.Symbols;
+                var rowsNow = Math.Max(1, page.Rows.Count);
+                var innerH = targetH - borderV - (padTop + padBottom);
+                if (innerH > 0)
+                {
+                    var minKey = isSymbols ? 26 : VirtualKeyboardLayouts.MinimumKeySize;
+                    keyHeight = Math.Max(minKey, (innerH - ((rowsNow - 1) * gap)) / rowsNow);
+                }
+            }
+        }
+
+        Chrome.Padding = new Thickness(padLeft, padTop, padRight, padBottom);
         // 行宽严格等于可用宽度：不再有“内容比面板宽”的情况，因此不需要滚动兜底。
-        RowsHost.Width = metrics.ContentWidth;
+        RowsHost.Width = contentWidth;
+
+        // 整块键盘共用同一键高：字号 / 内边距 / 图标尺寸 / 按键样式只依赖键高，
+        // 每帧只算一次、由所有按键共享，避免 60+ 颗键重复计算与反复 FindResource。
+        var spec = new KeyRenderSpec(this, keyHeight, usesImageCap);
 
         RowsHost.Children.Clear();
 
         var rows = page.Rows.Count;
         var units = Math.Max(1, (int)Math.Round(VirtualKeyboardLayouts.PageUnits(page)));
 
+        // 符号页固定 4 行符号 + 1 行功能键，整块布局与其它面一致：不滚动、不裁切，
+        // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
+        RowsHost.Children.Add(BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec));
+    }
+
+    /// <summary>
+    /// 把 page 中 [rowStart, rowStart+rowCount) 这一段行排成一个 Grid（1 权重单位 = 1 列），
+    /// 保留列宽比例与跨行键 / 竖排小格。符号页用它分别构建「符号滚动区」与「固定功能键行」。
+    /// </summary>
+    private Grid BuildGridWindow(
+        VirtualKeyboardPage page, int rowStart, int rowCount,
+        double keyHeight, double gap, double contentWidth, double unit, int units, KeyRenderSpec spec)
+    {
         // 每行的起始列：本行 Indent + 从更早行开始、位于其最左侧（起始列为 0）、
         // 且 RowSpan 跨到本行的键宽度。参考图笔画面 / 九键面最左的「，。！？」竖排 Stack
         // 跨 3 行，下面两行必须从它右侧开始；否则第 1、2 行的键会盖上去把 Stack 裁成残缺白框。
-        // 数字面的高回车在右侧（起始列 ≠ 0），不会误算进来。
-        var rowStartColumns = new int[rows];
-        for (var r = 0; r < rows; r++)
+        var rowStartColumns = new int[rowCount];
+        for (var r = 0; r < rowCount; r++)
         {
-            var start = (int)Math.Round(page.Rows[r].Indent * VirtualKeyboardLayouts.UnitWeight);
+            var start = (int)Math.Round(page.Rows[rowStart + r].Indent * VirtualKeyboardLayouts.UnitWeight);
             for (var prior = 0; prior < r; prior++)
             {
                 var priorCursor = rowStartColumns[prior];
-                foreach (var priorKey in page.Rows[prior].Keys)
+                foreach (var priorKey in page.Rows[rowStart + prior].Keys)
                 {
                     var priorWeight = Math.Max(1, priorKey.Weight);
                     if (priorCursor == 0 && prior + Math.Max(1, priorKey.RowSpan) > r)
@@ -212,31 +262,26 @@ public partial class VirtualKeyboard : UserControl
             rowStartColumns[r] = start;
         }
 
-        // 用 1 个权重单位 = 1 列的 Grid 排版：既能保留列宽比例，又能表达跨行键（数字面的高回车）
-        // 与竖排小格（笔画面的标点列）。仍然只有这一套渲染。
         var grid = new Grid
         {
-            Width = metrics.ContentWidth,
-            Height = (rows * keyHeight) + ((rows - 1) * gap),
+            Width = contentWidth,
+            Height = (rowCount * keyHeight) + ((rowCount - 1) * gap),
         };
 
-        for (var row = 0; row < rows; row++)
+        for (var row = 0; row < rowCount; row++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(keyHeight) });
         }
 
-        // 列宽用 Star 均分而非固定像素：固定像素列在 UseLayoutRounding 下会被逐列向上取整
-        // （如 596/166=3.59 被取整到 4），166 列累计多出 68px，最右功能列被面板圆角裁掉。
-        // Star 让 Grid 把 ContentWidth 精确均分，杜绝取整误差累积。
+        // 列宽用 Star 均分而非固定像素：避免取整误差累积导致最右功能列被圆角裁掉。
         for (var column = 0; column < units; column++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         }
 
-        for (var rowIndex = 0; rowIndex < rows; rowIndex++)
+        for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
         {
-            var row = page.Rows[rowIndex];
-            // 从本行起始列开始（含跨行 Stack 占据的宽度），不再从第 0 列盲目起步。
+            var row = page.Rows[rowStart + rowIndex];
             var cursor = rowStartColumns[rowIndex];
 
             foreach (var key in row.Keys)
@@ -244,7 +289,7 @@ public partial class VirtualKeyboard : UserControl
                 var weight = Math.Max(1, key.Weight);
                 var span = Math.Max(1, Math.Min(units - cursor, weight));
 
-                // 占位键只推进游标，不生成任何元素（参考图数字 / 笔画面里功能列前的空档）。
+                // 占位键只推进游标，不生成任何元素。
                 if (key.Action == KeyboardKeyAction.Spacer)
                 {
                     cursor += weight;
@@ -253,19 +298,17 @@ public partial class VirtualKeyboard : UserControl
 
                 var keyWidth = (span * unit) - gap;
                 var element = key.IsStack
-                    ? BuildStack(key, keyWidth, keyHeight, gap)
-                    : CreateButton(key, keyWidth, keyHeight);
+                    ? BuildStack(key, keyWidth, keyHeight, gap, spec)
+                    : CreateButton(key, keyWidth, keyHeight, spec);
 
                 Grid.SetRow(element, rowIndex);
-                Grid.SetRowSpan(element, Math.Max(1, Math.Min(key.RowSpan, rows - rowIndex)));
+                Grid.SetRowSpan(element, Math.Max(1, Math.Min(key.RowSpan, rowCount - rowIndex)));
                 Grid.SetColumn(element, cursor);
                 Grid.SetColumnSpan(element, span);
 
                 if (element is FrameworkElement fe)
                 {
-                    var bottom = rowIndex + Math.Max(1, key.RowSpan) >= rows ? 0 : gap;
-                    // 左右留白对半分（各 gap/2），保证整块键盘的左右外边距严格一致；
-                    // 旧写法把整段 gap 都放在右侧，导致每排右侧比左侧多留 gap（实测约 6px）、键盘整体右偏。
+                    var bottom = rowIndex + Math.Max(1, key.RowSpan) >= rowCount ? 0 : gap;
                     fe.Margin = new Thickness(gap / 2, 0, gap / 2, bottom);
                 }
 
@@ -274,11 +317,11 @@ public partial class VirtualKeyboard : UserControl
             }
         }
 
-        RowsHost.Children.Add(grid);
+        return grid;
     }
 
     /// <summary>竖排小格（参考图笔画面的 ，。！？ 列）：一个格子内上下堆叠多个可点小键。</summary>
-    private FrameworkElement BuildStack(VirtualKeyboardKey key, double keyWidth, double keyHeight, double gap)
+    private FrameworkElement BuildStack(VirtualKeyboardKey key, double keyWidth, double keyHeight, double gap, KeyRenderSpec spec)
     {
         var stack = key.Stack!;
         var cells = new Grid();
@@ -289,7 +332,7 @@ public partial class VirtualKeyboard : UserControl
 
         for (var i = 0; i < stack.Count; i++)
         {
-            var button = CreateButton(stack[i], keyWidth, keyHeight, compact: true);
+            var button = CreateButton(stack[i], keyWidth, keyHeight, spec, compact: true);
             Grid.SetRow(button, i);
             button.Margin = new Thickness(0, 0, 0, i == stack.Count - 1 ? 0 : 2);
             cells.Children.Add(button);
@@ -322,7 +365,7 @@ public partial class VirtualKeyboard : UserControl
         }
     }
 
-    private ButtonBase CreateButton(VirtualKeyboardKey key, double keyWidth, double keyHeight, bool compact = false)
+    private ButtonBase CreateButton(VirtualKeyboardKey key, double keyWidth, double keyHeight, KeyRenderSpec spec, bool compact = false)
     {
         // 所有「功能语义」键统一走 ModifierKeyStyle：分词 / 中英 / 符号切换 / 翻页 /
         // 通配符 / 重写等，保证在每套皮肤里都比普通字母键深一档，且前景色随皮肤适配。
@@ -338,14 +381,15 @@ public partial class VirtualKeyboard : UserControl
             or KeyboardKeyAction.PageNext;
 
         // 参考图里空格与字母键同为浅色键帽；退格是编辑键，回车独立配色（黄/蓝/青），模式键再深一档。
-        var styleKey = key.Action switch
+        // 样式对象在每帧的 KeyRenderSpec 里查一次并缓存，这里只按 key 取，不再逐键 FindResource。
+        var style = key.Action switch
         {
-            KeyboardKeyAction.Enter => "EnterKeyStyle",
-            KeyboardKeyAction.Backspace => "AccentKeyStyle",
+            KeyboardKeyAction.Enter => spec.EnterStyle,
+            KeyboardKeyAction.Backspace => spec.AccentStyle,
             // 「单词」模式激活时用醒目配色高亮，切回「字母」恢复普通功能键。
-            KeyboardKeyAction.WordModeToggle when _viewModel?.IsEnglishWordMode == true => "ActiveModifierKeyStyle",
-            _ when isModifier => "ModifierKeyStyle",
-            _ => "KeyButtonStyle",
+            KeyboardKeyAction.WordModeToggle when _viewModel?.IsEnglishWordMode == true => spec.ActiveModifierStyle,
+            _ when isModifier => spec.ModifierStyle,
+            _ => spec.KeyStyle,
         };
 
         ButtonBase button;
@@ -368,26 +412,22 @@ public partial class VirtualKeyboard : UserControl
             button = normal;
         }
 
-        var labelFontSize = VirtualKeyboardLayouts.LabelFontSize(keyHeight);
         // 符号键保持与字母 / 数字键同一套字体与同一渲染模式（Ideal + Microsoft YaHei UI），
         // 只把字号放大一档让标点更醒目；不再用 Display 模式，否则符号会呈现为另一套
-        // 点阵字形，跟其它文字数字的字体明显不同。
+        // 点阵字形，跟其它文字数字的字体明显不同。两种基准字号都在 spec 里按键高算过一次。
         var isSymbolKey = _viewModel?.KeyboardFace == PadKeyboardFace.Symbols
             && key.Action == KeyboardKeyAction.Text;
-        if (isSymbolKey)
-        {
-            labelFontSize = Math.Min(30, Math.Round(labelFontSize * 1.5, 1));
-        }
+        var labelFontSize = isSymbolKey ? spec.SymbolFontSize : spec.LabelFontSize;
 
         // 功能键与字母键统一字号（差异交给背景色，不靠缩小文字）；
         // 长标签再由 FitFontSize 按实际键宽收缩，保证不裁字。
         var textFontSize = labelFontSize;
-        var padding = VirtualKeyboardLayouts.KeyPadding(keyHeight);
+        var padding = spec.Padding;
         // 字太大时缩字号，而不是让文字溢出键帽。
         textFontSize = FitFontSize(key.Label, textFontSize, keyWidth - (padding * 2), keyHeight);
 
         button.Tag = key;
-        button.Style = (Style)FindResource(styleKey);
+        button.Style = style;
 
         // 通配键沿用 ModifierKeyStyle 的 DynamicResource 前景色：不同键盘风格
         // （深色 / 浅色 / 彩色）各自给出可读的配色，不再硬编码白色。
@@ -404,7 +444,7 @@ public partial class VirtualKeyboard : UserControl
             // 双行键（笔画「一/横」、T9「ABC」、通配等）：副标签保底 10px，
             // 并给两行明确行高 + 2px 间距，避免小键帽下贴死、中文在 7~8px 时
             // 笔画 hinting 粘连成一团（「通配」尤其明显）。
-            var idealSecondaryFontSize = VirtualKeyboardLayouts.SecondaryFontSize(keyHeight);
+            var idealSecondaryFontSize = spec.SecondaryFontSize;
             var secondaryFontSize = Math.Max(10, FitFontSize(
                 key.SecondaryLabel,
                 idealSecondaryFontSize,
@@ -464,14 +504,14 @@ public partial class VirtualKeyboard : UserControl
         else if ((key.Action is KeyboardKeyAction.Backspace or KeyboardKeyAction.Enter) && !key.ShowLabelText)
         {
             // 退格 / 回车用线框图标，图标颜色跟随键帽前景色；「组词」等 Enter 显示文字。
-            button.Content = CreateKeyIcon(key.Action, keyHeight);
+            button.Content = CreateKeyIcon(key.Action, spec.IconSize);
             button.ToolTip = key.Label;
         }
         else if (key.Action is KeyboardKeyAction.PagePrevious or KeyboardKeyAction.PageNext)
         {
-            // 符号翻页用开源箭头图标，比 ◀ ▶ 字符在不同字体下的大小和基线更稳定。
-            button.Content = CreateKeyIcon(key.Action, keyHeight);
-            button.ToolTip = key.Action == KeyboardKeyAction.PagePrevious ? "上一页" : "下一页";
+            // 符号滚动用开源箭头图标，比 ◀ ▶ 字符在不同字体下的大小和基线更稳定。
+            button.Content = CreateKeyIcon(key.Action, spec.IconSize);
+            button.ToolTip = key.Action == KeyboardKeyAction.PagePrevious ? "上移三行" : "下移三行";
         }
         else if (key.Action == KeyboardKeyAction.Space)
         {
@@ -531,6 +571,48 @@ public partial class VirtualKeyboard : UserControl
     }
 
     /// <summary>
+    /// 一帧键盘的「统一缩放规格」。整块键盘共用同一个键高，字号 / 内边距 / 图标尺寸 /
+    /// 按键样式都只依赖键高，每帧在 BuildRows 里算一次、由所有按键共享。
+    /// 优化前每颗键（60+）都各自 LabelFontSize / KeyPadding / SecondaryFontSize /
+    /// FindResource，重复劳动；优化后这些固定开销从 O(键数) 降到 O(1)。
+    /// 样式对象只在构造时查一次；其内部画刷仍是 DynamicResource，换肤照常生效。
+    /// </summary>
+    private sealed class KeyRenderSpec
+    {
+        public double LabelFontSize { get; }
+        public double SymbolFontSize { get; }
+        public double SecondaryFontSize { get; }
+        public double Padding { get; }
+        public double IconSize { get; }
+
+        public Style KeyStyle { get; }
+        public Style ModifierStyle { get; }
+        public Style AccentStyle { get; }
+        public Style EnterStyle { get; }
+        public Style ActiveModifierStyle { get; }
+
+        public KeyRenderSpec(VirtualKeyboard owner, double keyHeight, bool textureSkin)
+        {
+            LabelFontSize = VirtualKeyboardLayouts.LabelFontSize(keyHeight);
+            // 符号键放大一档，上限 30（与原逐键逻辑一致）。
+            SymbolFontSize = Math.Min(30, Math.Round(LabelFontSize * 1.5, 1));
+            SecondaryFontSize = VirtualKeyboardLayouts.SecondaryFontSize(keyHeight);
+            // 贴图皮肤：键帽素材自带边框 / 侧壁，Padding 置 0 让贴图铺满整颗按键，
+            // 消除“键帽外面又套一圈底色边框”的两层观感（图片本身不动、不裁剪）。
+            // 老皮肤无贴图，沿用原 KeyPadding，外观不变。
+            Padding = textureSkin ? 0 : VirtualKeyboardLayouts.KeyPadding(keyHeight);
+            IconSize = Math.Round(Math.Min(28, (keyHeight * 0.46) + 4), 1);
+
+            // 五种按键样式每帧只查一次，避免逐键 FindResource 遍历资源字典。
+            KeyStyle = (Style)owner.FindResource("KeyButtonStyle");
+            ModifierStyle = (Style)owner.FindResource("ModifierKeyStyle");
+            AccentStyle = (Style)owner.FindResource("AccentKeyStyle");
+            EnterStyle = (Style)owner.FindResource("EnterKeyStyle");
+            ActiveModifierStyle = (Style)owner.FindResource("ActiveModifierKeyStyle");
+        }
+    }
+
+    /// <summary>
     /// 按可用宽度估算文字能放下的最大字号：中文按 1 个字宽、拉丁 / 数字按 0.56 个字宽；
     /// 放不下就缩字号（不小于 8），保证任何面板宽度下都不裁字。
     /// </summary>
@@ -557,10 +639,10 @@ public partial class VirtualKeyboard : UserControl
         return Math.Max(8, Math.Round(fitted, 1));
     }
 
-    /// <summary>退格 / 回车 / 翻页的 Lucide 开源线框图标（描边颜色跟随键帽前景）。</summary>
-    private System.Windows.Shapes.Path CreateKeyIcon(KeyboardKeyAction action, double keyHeight)
+    /// <summary>退格 / 回车 / 翻页的 Lucide 开源线框图标（描边颜色跟随键帽前景）。
+    /// iconSize 由每帧的 KeyRenderSpec 按统一键高算好后传入，不再逐键重复算。</summary>
+    private System.Windows.Shapes.Path CreateKeyIcon(KeyboardKeyAction action, double iconSize)
     {
-        var iconSize = Math.Round(Math.Min(28, (keyHeight * 0.46) + 4), 1);
         var icon = new System.Windows.Shapes.Path
         {
             Data = action switch
@@ -593,14 +675,6 @@ public partial class VirtualKeyboard : UserControl
 
     private void OnKeyButtonClick(object sender, RoutedEventArgs e)
     {
-        // 符号面上下拖动翻页时，鼠标抬起会在按下的按键上补一个 Click；
-        // 它属于翻页手势，不应再上屏一个符号。
-        if (_symbolDragMoved)
-        {
-            _symbolDragMoved = false;
-            return;
-        }
-
         if (sender is not FrameworkElement element || element.Tag is not VirtualKeyboardKey key)
         {
             return;
@@ -653,65 +727,7 @@ public partial class VirtualKeyboard : UserControl
         }
     }
 
-    /// <summary>符号面板鼠标上下拖动起点（触摸走 Manipulation，鼠标走这里）。</summary>
-    private void OnSymbolDragStart(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (_viewModel is null || _viewModel.KeyboardFace != PadKeyboardFace.Symbols)
-        {
-            return;
-        }
-
-        _symbolDragActive = true;
-        _symbolDragMoved = false;
-        _symbolDragStartY = e.GetPosition(Chrome).Y;
-    }
-
-    /// <summary>符号面板鼠标上下拖动：超过阈值时在当前分类内翻一页。</summary>
-    private void OnSymbolDragEnd(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (!_symbolDragActive)
-        {
-            return;
-        }
-
-        _symbolDragActive = false;
-        var delta = e.GetPosition(Chrome).Y - _symbolDragStartY;
-        if (Math.Abs(delta) < 24)
-        {
-            return;
-        }
-
-        // 拖动过：翻页并阻止同一次按下在按键上误触发上屏。
-        _symbolDragMoved = true;
-        _viewModel?.StepSymbolPageCommand.Execute(delta < 0 ? 1 : -1);
-        e.Handled = true;
-    }
-
-    /// <summary>
-    /// 符号面板触摸上下滑动翻页：与滚轮 / ◀▶ 同一语义，只在当前分类内翻一页。
-    /// </summary>
-    private void OnKeyboardManipulationCompleted(object sender, System.Windows.Input.ManipulationCompletedEventArgs e)
-    {
-        if (_viewModel is null || _viewModel.KeyboardFace != PadKeyboardFace.Symbols)
-        {
-            return;
-        }
-
-        var translation = e.TotalManipulation.Translation.Y;
-        if (Math.Abs(translation) < 24)
-        {
-            return;
-        }
-
-        // 手指向上滑显示下一页，向下滑显示上一页。
-        _viewModel.StepSymbolPageCommand.Execute(translation < 0 ? 1 : -1);
-        e.Handled = true;
-    }
-
-    /// <summary>
-    /// 符号面板上下滑动翻页：鼠标滚轮上下滚动在当前分类内翻页（与 ◀▶ 同一语义），
-    /// 不影响其它面板，也不切换顶部分类。
-    /// </summary>
+    /// <summary>符号面板滚轮：一格翻一页，不切分类、不影响其它面板。</summary>
     private void OnKeyboardMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
     {
         if (_viewModel is null || _viewModel.KeyboardFace != PadKeyboardFace.Symbols)
@@ -719,9 +735,7 @@ public partial class VirtualKeyboard : UserControl
             return;
         }
 
-        // 一次滚轮固定翻一页，避免 HighResolution 滚轮把多页一次跳过。
-        var delta = e.Delta > 0 ? -1 : 1;
-        _viewModel.StepSymbolPageCommand.Execute(delta);
+        _viewModel.StepSymbolPageCommand.Execute(e.Delta > 0 ? -1 : 1);
         e.Handled = true;
     }
 

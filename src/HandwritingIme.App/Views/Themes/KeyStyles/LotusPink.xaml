@@ -1,0 +1,78 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- 藕粉柔：按参考截图还原键帽形状与质感。 -->
+    <CornerRadius x:Key="SkinKeyCorner">9</CornerRadius>
+    <!-- 贴图键帽自带完整轮廓/侧壁/光影：去掉额外边框与阴影层，让贴图铺满整个键面。
+         边框会让贴图内缩 1px、圆角盖不住四角而露出键底色（功能键深粉→脏角、普通键底部灰）；
+         SkinKeyShadow 会在底部产生原图没有的阴影。置 0 / 透明后贴图与键面边界完全重合。 -->
+    <Thickness x:Key="SkinKeyBorderThickness">0</Thickness>
+    <Thickness x:Key="SkinKeyShadowMargin">0,0,0,0</Thickness>
+    <Thickness x:Key="SkinKeyFaceMargin">0,0,0,0</Thickness>
+    <SolidColorBrush x:Key="SkinKeyShadow" Color="Transparent" />
+    <!-- 贴图键帽：素材自带侧壁/顶面/光影，直接铺满键帽；文字独立叠加。 -->
+    <ImageBrush x:Key="KeyCapImageBrush"
+                ImageSource="pack://application:,,,/HandwritingIme;component/Assets/keycaps/lotuspink.png"
+                Stretch="Fill" AlignmentX="Center" AlignmentY="Center"
+                RenderOptions.CachingHint="Cache" />
+    <SolidColorBrush x:Key="SkinKeyPress" Color="#C25C6E" />
+<!-- 立体键帽侧壁：默认关闭（老皮肤外观不变），样板皮肤 SideEnabled=True 开启。 -->
+    <Thickness x:Key="SkinKeySideMargin">0,0,0,0</Thickness>
+    <SolidColorBrush x:Key="SkinKeySideStroke" Color="Transparent" />
+    <Thickness x:Key="SkinKeySideStrokeThickness">0</Thickness>
+    <sys:Boolean x:Key="SkinKeySideEnabled">False</sys:Boolean>
+
+    <SolidColorBrush x:Key="KeyForeground" Color="#7A525C" />
+    <SolidColorBrush x:Key="KeyBorderBrush" Color="#EBC9CF" />
+    <SolidColorBrush x:Key="KeyHoverBackground" Color="#FBF4F4" />
+    <!-- 键帽外观完全由贴图决定：贴图四角透明(alpha≈0)，若底色不透明就会从四角透出
+         形成"脏角"（功能键深粉、普通键底部灰）。底色全部置透明后，四角只透出面板底色，
+         与贴图边缘色一致，脏角与底部阴影一并消失。 -->
+    <SolidColorBrush x:Key="KeyBackground" Color="Transparent" />
+
+    <!-- 功能键 / 编辑键 / 回车键的 tint 已预烘焙进独立贴图（把 tint 色连同键帽 alpha 一起合成），
+         模板直接贴这张图、不再用 OpacityMask 做运行时遮罩合成——去掉每帧最贵的离屏合成。
+         预烘焙像素与旧「纯色 tint + 贴图遮罩」逐像素一致（maxdiff=0），四角透明处仍透面板底色。
+         功能键（分词 / 符号 / 中英）浅粉一档、退格 / 回车深玫红一档，仍透出贴图高光与立体感。
+         英文单词开关的激活态单独用 ActiveModifierTint 高亮，不牵连普通功能键。 -->
+    <ImageBrush x:Key="ModifierKeyTint"
+                ImageSource="pack://application:,,,/HandwritingIme;component/Assets/keycaps/lotuspink_tint_modifier.png"
+                Stretch="Fill" AlignmentX="Center" AlignmentY="Center"
+                RenderOptions.CachingHint="Cache" />
+    <ImageBrush x:Key="ActionKeyTint"
+                ImageSource="pack://application:,,,/HandwritingIme;component/Assets/keycaps/lotuspink_tint_action.png"
+                Stretch="Fill" AlignmentX="Center" AlignmentY="Center"
+                RenderOptions.CachingHint="Cache" />
+    <ImageBrush x:Key="EnterKeyTint"
+                ImageSource="pack://application:,,,/HandwritingIme;component/Assets/keycaps/lotuspink_tint_action.png"
+                Stretch="Fill" AlignmentX="Center" AlignmentY="Center"
+                RenderOptions.CachingHint="Cache" />
+    <ImageBrush x:Key="ActiveModifierTint"
+                ImageSource="pack://application:,,,/HandwritingIme;component/Assets/keycaps/lotuspink_tint_action.png"
+                Stretch="Fill" AlignmentX="Center" AlignmentY="Center"
+                RenderOptions.CachingHint="Cache" />
+
+    <SolidColorBrush x:Key="ModifierKeyForeground" Color="#7A525C" />
+    <SolidColorBrush x:Key="ModifierKeyBorderBrush" Color="#EBC9CF" />
+    <SolidColorBrush x:Key="ModifierKeyBackground" Color="Transparent" />
+
+    <!-- 退格 / 回车：深玫红 tint 键面配白字，与参考图一致（tint 层已用贴图蒙版限制在键面内）。 -->
+    <SolidColorBrush x:Key="ActionKeyForeground" Color="#FFF5F5" />
+    <SolidColorBrush x:Key="ActionKeyBorderBrush" Color="#EBC9CF" />
+    <SolidColorBrush x:Key="ActionKeyBackground" Color="Transparent" />
+
+    <SolidColorBrush x:Key="EnterKeyForeground" Color="#FFF5F5" />
+    <SolidColorBrush x:Key="EnterKeyBorderBrush" Color="#EBC9CF" />
+    <SolidColorBrush x:Key="EnterKeyBackground" Color="Transparent" />
+
+    <!-- 面板底色：按参考图采样（顶 #F1EAE7 → 底 #D8BEBB） -->
+    <LinearGradientBrush x:Key="KeyboardBackdropBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F4ECE9" Offset="0" />
+        <GradientStop Color="#E6D2D0" Offset="0.55" />
+        <GradientStop Color="#D8BEBB" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="KeyboardBackdropBorderBrush" Color="#E8DDDC" />
+    <Thickness x:Key="KeyboardBackdropBorderThickness">1</Thickness>
+    <CornerRadius x:Key="KeyboardBackdropCorner">14</CornerRadius>
+</ResourceDictionary>

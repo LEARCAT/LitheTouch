@@ -48,6 +48,9 @@
     </LinearGradientBrush>
 
     <!-- 键盘底板 -->
+    <!-- 键盘面板边框/圆角兜底（皮肤字典可覆盖） -->
+    <Thickness x:Key="KeyboardBackdropBorderThickness">1</Thickness>
+    <CornerRadius x:Key="KeyboardBackdropCorner">8</CornerRadius>
     <SolidColorBrush x:Key="KeyboardBackdropBorderBrush" Color="#5A636F" />
     <LinearGradientBrush x:Key="KeyboardBackdropBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#454E59" Offset="0" />

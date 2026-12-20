@@ -155,6 +155,7 @@ public class VirtualKeyboardLayoutsTests
             var layout = VirtualKeyboardLayouts.BuildSymbols(category);
 
             Assert.Equal(VirtualKeyboardLayout.Symbols, layout.Layout);
+            // 4 行分页：一页 24 符号 + 1 行功能键 = 5 行，PageIndicator 为 "1/N"。
             Assert.Equal($"1/{VirtualKeyboardLayouts.SymbolPageCountOf(category)}", layout.PageIndicator);
             Assert.Equal(5, layout.Rows.Count);
             Assert.Contains(AllKeys(layout), key => key.Action == KeyboardKeyAction.PagePrevious);
@@ -177,23 +178,26 @@ public class VirtualKeyboardLayoutsTests
     [Fact]
     public void Symbols_SubPagesStayInsideCurrentCategory()
     {
-        // 用页数较多的"英文字母"分类验证组内翻页（它远多于 2 页）。
+        // 4 行分页：◀▶ 一次翻一页（4 行），分类不变。
         const int category = 7;
         var first = VirtualKeyboardLayouts.BuildSymbols(category, 0);
         var second = VirtualKeyboardLayouts.BuildSymbols(category, 1);
         var pages = VirtualKeyboardLayouts.SymbolPageCountOf(category);
 
-        // ◀▶ 只换符号内容，不换顶部分类。
         Assert.True(pages > 2);
         Assert.Equal(first.Title, second.Title);
         Assert.Equal($"1/{pages}", first.PageIndicator);
         Assert.Equal($"2/{pages}", second.PageIndicator);
+        // 相邻两页符号内容不同（翻页生效）。
         Assert.NotEqual(
             AllKeys(first).Where(key => key.Action == KeyboardKeyAction.Text).Select(key => key.Label),
             AllKeys(second).Where(key => key.Action == KeyboardKeyAction.Text).Select(key => key.Label));
+        // 每页恰好 24 格、符号键（含占位）都是 4 行 × 6 列。
+        Assert.Equal(24, AllKeys(first).Count(key => key.Action == KeyboardKeyAction.Text || key.Action == KeyboardKeyAction.Spacer));
 
-        // 组内页码越界被夹住，分类不受影响。
+        // 子页越界被夹住，分类不受影响。
         Assert.Equal(first.Title, VirtualKeyboardLayouts.BuildSymbols(category, -5).Title);
+        Assert.Equal(first.PageIndicator, VirtualKeyboardLayouts.BuildSymbols(category, -5).PageIndicator);
         Assert.Equal($"{pages}/{pages}", VirtualKeyboardLayouts.BuildSymbols(category, 99).PageIndicator);
     }
 
@@ -472,22 +476,23 @@ public class VirtualKeyboardLayoutsTests
     {
         for (var category = 0; category < VirtualKeyboardLayouts.SymbolPageCount; category++)
         {
-            for (var pageIndex = 0; pageIndex < VirtualKeyboardLayouts.SymbolPageCountOf(category); pageIndex++)
+            var rows = VirtualKeyboardLayouts.BuildSymbols(category).Rows;
+            var gridWeights = rows[0].Keys.Select(key => key.Weight).ToArray();
+
+            // 4 行分页：每行 6 列标准键宽，列线严格对齐。
+            Assert.Equal(6, gridWeights.Length);
+            Assert.All(gridWeights, weight => Assert.Equal(VirtualKeyboardLayouts.UnitWeight, weight));
+
+            // 4 行符号行权重一致；末行不足 6 个用 Spacer(10)（=标准键宽）补齐，列线仍对齐。
+            var symbolRows = rows.Take(rows.Count - 1).ToArray();
+            Assert.True(symbolRows.Length > 0);
+            foreach (var row in symbolRows)
             {
-                var rows = VirtualKeyboardLayouts.BuildSymbols(category, pageIndex).Rows;
-                var gridWeights = rows[0].Keys.Select(key => key.Weight).ToArray();
-
-                // 4×6 网格：每列都是标准键宽，且 4 行权重完全一致（列线严格对齐）。
-                Assert.Equal(6, gridWeights.Length);
-                Assert.All(gridWeights, weight => Assert.Equal(VirtualKeyboardLayouts.UnitWeight, weight));
-                foreach (var row in rows.Take(4))
-                {
-                    Assert.Equal(gridWeights, row.Keys.Select(key => key.Weight).ToArray());
-                }
-
-                // 功能键行与网格同列宽。
-                Assert.Equal(gridWeights, rows[^1].Keys.Select(key => key.Weight).ToArray());
+                Assert.Equal(gridWeights, row.Keys.Select(key => key.Weight).ToArray());
             }
+
+            // 功能键行与网格同列宽。
+            Assert.Equal(gridWeights, rows[^1].Keys.Select(key => key.Weight).ToArray());
         }
     }
 

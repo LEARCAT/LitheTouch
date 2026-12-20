@@ -1,4 +1,4 @@
-using HandwritingIme.Core.Models;
+﻿using HandwritingIme.Core.Models;
 
 namespace HandwritingIme.Core.Services;
 
@@ -204,7 +204,39 @@ public sealed record AutoThemePalette(bool IsDark, IReadOnlyDictionary<string, s
         ("SettingButtonForeground", "#3C3D42"),
     });
 
+
     /// <summary>按键盘风格取一整套自动主题配色；未识别的风格回落到经典实体。</summary>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    private static readonly AutoThemePalette LotusPinkPalette = Create(false, new[]
+    {
+        ("PanelBackground", "#F7EDEC"), ("PanelBorder", "#D9CFCE"),
+        ("PanelForeground", "#7A525C"), ("SubtleForeground", "#A88E95"),
+        ("CanvasBackground", "#F8EEED"), ("CanvasBorder", "#E8DDDC"),
+        ("InkBrush", "#734D57"), ("CandidateBarBackground", "#F7ECEB"),
+        ("CandidateBackground", "#F8EEED"), ("CandidateHoverBackground", "#D8ADB6"),
+        ("ToolButtonBackground", "#C88A98"), ("ToolButtonHoverBackground", "#D19FAA"),
+        ("KeyboardBackdropBorderBrush", "#E8DDDC"), ("TabActiveBackground", "#F8EEED"),
+        ("TabActiveForeground", "#7A525C"), ("SettingInputBackground", "#F8EEED"),
+        ("SettingInputForeground", "#7A525C"), ("SettingInputBorder", "#D9CFCE"),
+        ("SettingHoverBackground", "#D8ADB6"), ("SettingButtonBackground", "#C88A98"),
+        ("SettingButtonForeground", "#7A525C"),
+    });
+
+
+
     public static AutoThemePalette For(KeyStyle keyStyle) => keyStyle switch
     {
         KeyStyle.Ios => IosPalette,
@@ -217,6 +249,7 @@ public sealed record AutoThemePalette(bool IsDark, IReadOnlyDictionary<string, s
         KeyStyle.SlateFunction => SlatePalette,
         KeyStyle.BaiduWhite => BaiduPalette,
         KeyStyle.CreamNine => CreamPalette,
+        KeyStyle.LotusPink => LotusPinkPalette,
         _ => ClassicPalette,
     };
 

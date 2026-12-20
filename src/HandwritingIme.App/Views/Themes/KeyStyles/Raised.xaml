@@ -1,5 +1,6 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- 立体凸起键帽：中等圆角 + 清晰描边 + 更厚投影，像老式实体按键。 -->
     <CornerRadius x:Key="SkinKeyCorner">6</CornerRadius>
@@ -8,6 +9,11 @@
     <Thickness x:Key="SkinKeyFaceMargin">0,0,0,3</Thickness>
     <SolidColorBrush x:Key="SkinKeyShadow" Color="#A8ACB2" />
     <SolidColorBrush x:Key="SkinKeyPress" Color="#2F6FED" />
+    <!-- 立体键帽侧壁：默认关闭（老皮肤外观不变），样板皮肤 SideEnabled=True 开启。 -->
+    <Thickness x:Key="SkinKeySideMargin">0,0,0,0</Thickness>
+    <SolidColorBrush x:Key="SkinKeySideStroke" Color="Transparent" />
+    <Thickness x:Key="SkinKeySideStrokeThickness">0</Thickness>
+    <sys:Boolean x:Key="SkinKeySideEnabled">False</sys:Boolean>
 
     <!-- 功能键与普通键明显分层：功能键灰一档，编辑键再深一档，回车用主题强调色。 -->
     <SolidColorBrush x:Key="ModifierKeyForeground" Color="#2C3034" />

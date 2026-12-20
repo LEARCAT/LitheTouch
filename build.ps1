@@ -91,6 +91,13 @@ if (Test-Path -LiteralPath $staleCore) {
 
 # 强制重建整个方案，避免增量缓存把旧 DLL 带进发布包。
 Write-Step "强制重建（$Configuration，避免增量缓存发布旧 DLL）"
+# WPF 的 .g.resources（BAML + PNG 资源）在 obj 下生成；新增 Resource 项后增量构建
+# 不会重新生成 .g.resources，导致新加的 PNG 没编进程序集（贴图皮肤显示不出来）。
+# 强制删除 App 项目的 obj/$Configuration 目录，确保资源从零重新生成。
+$appObjDir = Join-Path $PSScriptRoot ('artifacts\win\obj\HandwritingIme.App\' + $Configuration)
+if (Test-Path -LiteralPath $appObjDir) {
+    Remove-Item -LiteralPath $appObjDir -Recurse -Force
+}
 & $dotnet build $solution -c $Configuration --no-restore --no-incremental --nologo @buildProperties
 if ($LASTEXITCODE -ne 0) { throw '强制重建失败' }
 
@@ -121,6 +128,18 @@ $exeConfig = Join-Path $OutputDir 'HandwritingIme.exe.config'
 $brandedConfig = Join-Path $OutputDir 'LitheTouch.exe.config'
 if (Test-Path $exeConfig) {
     Copy-Item -Path $exeConfig -Destination $brandedConfig -Force
+}
+
+# 发布目录瘦身：移除不会被交付/使用的文件，减小安装包体积、加快安装与首次打开。
+# 1) HandwritingIme.exe 是编译产物原名，已完整复制为 LitheTouch.exe（MD5 相同），
+#    自启动与在线更新均使用品牌名，删除重复副本约省 2.2MB。
+# 2) HandwritingIme.exe.config 同理，已复制为 LitheTouch.exe.config。
+# 3) ggml-metal.metal 是 Whisper 的 macOS Metal 专用文件，Windows 完全用不到。
+foreach ($junkName in @('HandwritingIme.exe', 'HandwritingIme.exe.config', 'ggml-metal.metal')) {
+    $junkPath = Join-Path $OutputDir $junkName
+    if (Test-Path -LiteralPath $junkPath) {
+        Remove-Item -LiteralPath $junkPath -Force
+    }
 }
 
 $sizeMb = [math]::Round((Get-Item $brandedExe).Length / 1MB, 1)

@@ -1,5 +1,6 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- 九宫格米白（参考图5）：米黄底板 + 纯白圆角键帽 + 深灰字 + 蓝色回车，柔和微投影。 -->
     <CornerRadius x:Key="SkinKeyCorner">10</CornerRadius>
@@ -8,6 +9,11 @@
     <Thickness x:Key="SkinKeyFaceMargin">0,0,0,2</Thickness>
     <SolidColorBrush x:Key="SkinKeyShadow" Color="#D8D2BE" />
     <SolidColorBrush x:Key="SkinKeyPress" Color="#5A9DE8" />
+    <!-- 立体键帽侧壁：默认关闭（老皮肤外观不变），样板皮肤 SideEnabled=True 开启。 -->
+    <Thickness x:Key="SkinKeySideMargin">0,0,0,0</Thickness>
+    <SolidColorBrush x:Key="SkinKeySideStroke" Color="Transparent" />
+    <Thickness x:Key="SkinKeySideStrokeThickness">0</Thickness>
+    <sys:Boolean x:Key="SkinKeySideEnabled">False</sys:Boolean>
 
     <!-- 字母键：纯白键面 + 极浅描边 + 深灰字 -->
     <SolidColorBrush x:Key="KeyForeground" Color="#3C3D42" />

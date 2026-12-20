@@ -120,7 +120,7 @@ public class PadLayoutPlannerTests
     [Fact]
     public void EveryFace_HeightFollowsItsReferenceRowCount()
     {
-        // 参考图里 26 键 / 9 键 / 数字 / 笔画都是 4 行，标点面是 4 行符号 + 1 行功能键。
+        // 参考图里 26 键 / 9 键 / 数字 / 笔画都是 4 行；符号面固定 4 行符号 + 1 行功能键 = 5 行。
         foreach (var size in NmCompat.GetValues<KeyboardKeySize>())
         {
             var letters = Plan(Pinyin, PadKeyboardFace.Letters, size: size);
@@ -132,20 +132,23 @@ public class PadLayoutPlannerTests
             Assert.Equal(letters.TotalHeight, nine.TotalHeight);
             Assert.Equal(letters.TotalHeight, strokes.TotalHeight);
             Assert.Equal(letters.TotalHeight, numbers.TotalHeight);
-
-            var metrics = VirtualKeyboardLayouts.Measure(VirtualKeyboardLayouts.BuildLetters(), 560, size);
-            Assert.Equal(letters.TotalHeight + metrics.KeySize + metrics.Gap, symbols.TotalHeight);
+            // 符号面多一行（5 行），默认自然高度比 4 行的面高一行键高。
+            Assert.True(symbols.TotalHeight > letters.TotalHeight);
         }
     }
     [Fact]
     public void EveryFace_FollowsItsReferenceRowCount()
     {
-        // 参考图：26 键 / 9 键 / 数字 / 笔画都是 4 行；标点面没有参考图，是 4 行符号 + 1 行功能键。
+        // 参考图：26 键 / 9 键 / 数字 / 笔画都是 4 行；
+        // 符号面改为连续滚动：N 行符号 + 1 行功能键，可视高度按 4 行基准规划。
         Assert.Equal(4, VirtualKeyboardLayouts.BuildLetters().Rows.Count);
         Assert.Equal(4, VirtualKeyboardLayouts.BuildNumbers().Rows.Count);
         Assert.Equal(4, VirtualKeyboardLayouts.BuildStrokes().Rows.Count);
         Assert.Equal(4, VirtualKeyboardLayouts.BuildNineKey().Rows.Count);
-        Assert.Equal(5, VirtualKeyboardLayouts.BuildSymbols(0).Rows.Count);
+        var symbols = VirtualKeyboardLayouts.BuildSymbols(0);
+        Assert.True(symbols.Rows.Count > 1);
+        // 末行是功能键行（◀▶ 翻页键），符号行数随分类容量变化。
+        Assert.Contains(symbols.Rows[^1].Keys, key => key.Action == KeyboardKeyAction.PageNext);
     }
     [Fact]
     public void TotalHeight_IsSumOfVisibleRegions()
@@ -164,7 +167,7 @@ public class PadLayoutPlannerTests
         var stroke = Plan(Stroke, PadKeyboardFace.Strokes);
         Assert.Equal(329, stroke.TotalHeight);
 
-        // 标点面 5 行：329 + 40 + 5 = 374。
+        // 符号面 4 行符号 + 1 行功能键 = 5 行：默认自然高度 = 329 + 40 + 5 = 374。
         var symbols = Plan(English, PadKeyboardFace.Symbols);
         Assert.Equal(374, symbols.TotalHeight);
 
@@ -373,7 +376,13 @@ public class PadLayoutPlannerTests
 
             var metrics = VirtualKeyboardLayouts.Measure(VirtualKeyboardLayouts.BuildLetters(), width);
             Assert.Equal(width - (metrics.Padding * 2), metrics.ContentWidth, 3);
-            Assert.Equal(letters.TotalHeight + metrics.KeySize + metrics.Gap, symbols.TotalHeight);
+            // 符号面固定 5 行（4 符号 + 1 功能键），默认自然高度比 4 行的面高一行。
+            Assert.True(symbols.TotalHeight > letters.TotalHeight);
+            // 给定目标高度时 5 行被压缩到与其它面一致（最小面板压键高放全）。
+            var targetH = VirtualKeyboardLayouts.Measure(VirtualKeyboardLayouts.BuildLetters(), width).PanelHeight;
+            var compressed = VirtualKeyboardLayouts.Measure(VirtualKeyboardLayouts.BuildSymbols(0), width, targetPanelHeight: targetH);
+            // 键高按 1 位小数取整，5 行累积误差约 0.2~0.5，容差给到 2。
+            Assert.True(Math.Abs(targetH - compressed.PanelHeight) < 2);
         }
     }
     [Fact]

@@ -1,4 +1,4 @@
-using HandwritingIme.Core.Services;
+﻿using HandwritingIme.Core.Services;
 
 namespace HandwritingIme.Core.Models;
 
@@ -66,6 +66,7 @@ public enum KeyStyle
     SlateFunction = 8, // 深灰功能键立体：白键帽 + 深灰功能键 + 黄回车（参考图3）
     BaiduWhite = 9,    // 百度灰白立体：白键帽灰描边 + 蓝回车（参考图4）
     CreamNine = 10,    // 九宫格米白：米黄底板 + 纯白圆角键帽 + 蓝回车（参考图5）
+    LotusPink = 25, // 参考截图还原款
 }
 
 /// <summary>上屏方式。</summary>

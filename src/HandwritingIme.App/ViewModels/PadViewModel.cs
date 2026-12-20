@@ -1411,7 +1411,8 @@ public partial class PadViewModel : ObservableObject
                     }
                     else
                     {
-                        _ = CommitTextAsync(" ", recordDictionary: false);
+                        // 空格是 ASCII 字符，和数字面板一样走虚拟键快通道，避免连按卡顿。
+                        _ = InjectSpaceAsync();
                     }
 
                     return true;
@@ -1492,6 +1493,31 @@ public partial class PadViewModel : ObservableObject
         catch (Exception ex)
         {
             StatusText = $"数字发送失败：{ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// 空格快通道：与数字键盘空格完全同一条路径——发虚拟键 0x20，不写剪贴板、不做读回观测。
+    /// 所有"直接上屏一个空格"的场景统一走这里，连续按空格不会累积剪贴板写入 + UIA 查询开销。
+    /// 这里只处理"空格作为字符被输入"；拼音 / 笔画 / 英文单词模式下空格用于"上屏候选"的语义不变。
+    /// </summary>
+    private async Task InjectSpaceAsync()
+    {
+        try
+        {
+            var outcome = await _commitService.SendDirectDigitAsync(0x20);
+            if (outcome.Success)
+            {
+                LastCommitTicks = NmCompat.TickCount64;
+            }
+            else
+            {
+                StatusText = $"空格未送达目标窗口：{outcome.Message}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"空格发送失败：{ex.Message}";
         }
     }
 
@@ -1831,7 +1857,8 @@ public partial class PadViewModel : ObservableObject
                 }
                 else
                 {
-                    _ = CommitTextAsync(" ");
+                    // 无编码无候选时空格作为字符上屏，走数字键盘同款快通道。
+                    _ = InjectSpaceAsync();
                 }
 
                 return true;
@@ -2131,7 +2158,7 @@ public partial class PadViewModel : ObservableObject
         else
         {
             // 没有待替换的字母时，空格也走快通道：与数字面板一致，不写剪贴板。
-            _ = InjectEnglishDirectAsync(0x20, shift: false);
+            _ = InjectSpaceAsync();
         }
     }
 
@@ -2197,8 +2224,8 @@ public partial class PadViewModel : ObservableObject
                 }
                 else
                 {
-                    // 无编码 / 无候选时也要上屏一个空格，不能吞掉按键。
-                    _ = CommitTextAsync(" ", recordDictionary: false);
+                    // 无编码 / 无候选时也要上屏一个空格，不能吞掉按键；走数字键盘同款快通道。
+                    _ = InjectSpaceAsync();
                 }
 
                 return true;

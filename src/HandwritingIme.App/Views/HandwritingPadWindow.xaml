@@ -395,6 +395,7 @@
             <Setter Property="Foreground" Value="{DynamicResource ModifierKeyForeground}" />
             <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ModifierKeyTint}" />
             <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -420,6 +421,15 @@
                                     CornerRadius="{DynamicResource SkinKeyCorner}"
                                     Margin="{DynamicResource SkinKeyFaceMargin}">
                                 <Grid>
+                                    <!-- 贴图键帽：与虚拟键盘一致；老皮肤资源缺失时透明 -->
+                                    <Border Background="{DynamicResource KeyCapImageBrush}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            SnapsToDevicePixels="True" />
+                                    <!-- 功能键色调：与虚拟键盘一致，贴图皮肤里 TintBrush 是预烘焙的 tint
+                                         贴图（alpha 已按键帽形状裁好），直接铺即可，无需 OpacityMask。 -->
+                                    <Border Background="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.TintBrush)}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            SnapsToDevicePixels="True" />
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Grid>
                             </Border>
@@ -466,11 +476,13 @@
             <Setter Property="Foreground" Value="{DynamicResource ActionKeyForeground}" />
             <Setter Property="Background" Value="{DynamicResource ActionKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ActionKeyBorderBrush}" />
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ActionKeyTint}" />
         </Style>
         <Style x:Key="PadEnterKeyStyle" TargetType="Button" BasedOn="{StaticResource PadKeyStyle}">
             <Setter Property="Foreground" Value="{DynamicResource EnterKeyForeground}" />
             <Setter Property="Background" Value="{DynamicResource EnterKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource EnterKeyBorderBrush}" />
+            <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource EnterKeyTint}" />
         </Style>
 
         <!-- 手写画布左下角的「单字 / 连写」小标签（参考图 bottom-left chip）。 -->
@@ -757,7 +769,6 @@
                                           VerticalScrollBarVisibility="Disabled"
                                           PanningMode="HorizontalOnly"
                                           IsManipulationEnabled="True"
-                                          ManipulationCompleted="OnSymbolCategoryManipulationCompleted"
                                           PreviewMouseWheel="OnSymbolCategoryMouseWheel"
                                           PreviewMouseLeftButtonDown="OnSymbolCategoryDragStart"
                                           PreviewMouseLeftButtonUp="OnSymbolCategoryDragEnd"
