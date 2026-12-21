@@ -444,7 +444,11 @@ public partial class App : Application
         }
     }
 
-    private void ShowPad(bool captureTarget)
+    /// <summary>
+    /// positionNearCursor 为 null 时跟随「显示在点击位置」设置；传 false 表示保持面板当前位置不变。
+    /// 键盘风格预览传 false，避免换风格时把手写板挪到光标处。
+    /// </summary>
+    private void ShowPad(bool captureTarget, bool? positionNearCursor = null)
     {
         if (_pad is null)
         {
@@ -461,7 +465,8 @@ public partial class App : Application
 
             _commitService.PadHandle = WindowInterop.GetHandle(_pad);
             _padViewModel.RefreshTargetHint();
-            _pad.ShowPad();
+            var nearCursor = positionNearCursor ?? _settings.ShowPadAtClickPosition;
+            _pad.ShowPad(nearCursor);
 
             _padVisible = true;
             _tray?.SetPadVisible(true);
@@ -964,7 +969,8 @@ public partial class App : Application
             viewModel.KeyboardStylePreviewRequested += (_, _) =>
             {
                 // 选择键盘风格 / 图标配色：显示手写板并切到 26 键，实时预览键帽效果。
-                ShowPad(captureTarget: false);
+                // 保持面板当前位置：预览只换外观，不跟随光标重新定位、不改动用户拖好的位置。
+                ShowPad(captureTarget: false, positionNearCursor: false);
                 _padViewModel.EnterKeyboardStylePreview();
             };
             viewModel.LicenseChanged += (_, activated) =>

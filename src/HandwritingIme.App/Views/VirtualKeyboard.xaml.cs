@@ -169,7 +169,8 @@ public partial class VirtualKeyboard : UserControl
         var padLeft = metrics.Padding;
         var padTop = metrics.TopPadding > 0 ? metrics.TopPadding : metrics.Padding;
         var padRight = metrics.Padding;
-        var padBottom = metrics.Padding;
+        // 贴合面板时底部与顶部对称（末排下方不再多留白）；旧调用 BottomPadding=0 时沿用 Padding。
+        var padBottom = metrics.BottomPadding > 0 ? metrics.BottomPadding : metrics.Padding;
         var contentWidth = metrics.ContentWidth;
         var unit = metrics.Unit;
 

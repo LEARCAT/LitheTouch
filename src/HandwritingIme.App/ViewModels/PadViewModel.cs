@@ -1371,7 +1371,7 @@ public partial class PadViewModel : ObservableObject
     /// </summary>
     public bool HandleKey(int virtualKey, bool control, bool shift = false, bool capsLock = false)
     {
-        if (virtualKey == 0x1B) // Esc：取消语音 / 清空编码 / 隐藏。
+        if (virtualKey == 0x1B) // Esc：取消语音 / 清空编码（不关闭手写板）。
         {
             if (IsSpeechActive)
             {
@@ -1387,14 +1387,12 @@ public partial class PadViewModel : ObservableObject
                 return true;
             }
 
+            // Esc 不再关闭手写板：用户要求面板只能由热键 / 悬浮球 / 托盘 / 点非输入区收起。
+            // 有未完成编码时仍清空编码；无编码时仅吞掉 Esc、面板保持不变。
             if (HasCode)
             {
                 ClearCodeInternal();
                 StatusText = StatusMessageForMode();
-            }
-            else
-            {
-                HideRequested?.Invoke(this, EventArgs.Empty);
             }
 
             return true;

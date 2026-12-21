@@ -600,10 +600,10 @@ public class VirtualKeyboardLayoutsTests
     }
 
     [Fact]
-    public void Measure_WithTargetHeight_GrowsKeysAndShrinksTopPaddingOnly()
+    public void Measure_WithTargetHeight_TightensMarginsAndFillsPanel()
     {
-        // 贴合面板时：按键变高、顶部留白收窄、底部留白不变、面板总高不变。
-        // 这样候选栏下方空白减少、末排到底部间距保持，笔画键两行字不再挤。
+        // 贴合面板时：按键变高、上下留白对称收窄、左右略收、面板总高不变。
+        // 末排下方不再比上方多出一块空白，两侧按键也更贴近外框。
         var page = VirtualKeyboardLayouts.BuildStrokes();
         const double panelWidth = 618;   // 640 面板扣掉外框后的可用宽度
         const double target = 242;       // 380 面板的内容区高度
@@ -611,18 +611,22 @@ public class VirtualKeyboardLayoutsTests
         var metrics = VirtualKeyboardLayouts.Measure(page, panelWidth, KeyboardKeySize.Medium, target);
         var plain = VirtualKeyboardLayouts.Measure(page, panelWidth, KeyboardKeySize.Medium);
 
-        // 顶部留白明显收窄（候选栏下方的空白让出来）。
-        Assert.True(metrics.TopPadding < metrics.Padding,
-            $"top={metrics.TopPadding} bottom={metrics.Padding}");
-        Assert.True(metrics.TopPadding <= 3);
-        // 底部留白保持原值不变。
-        Assert.Equal(plain.Padding, metrics.Padding);
+        // 上下留白都收窄（键盘框整体高度不变，省下的空间让给按键）。
+        Assert.True(metrics.TopPadding < plain.Padding);
+        // 顶部 padding 比底部多 2 DIP：抵消键帽 3 DIP 底边阴影预留，
+        // 视觉上 4 / 下 5、下方恰大 1px（用户确认的容差）。
+        Assert.True(metrics.TopPadding - metrics.BottomPadding == 2,
+            $"top={metrics.TopPadding} bottom={metrics.BottomPadding}");
+        Assert.Equal(2, metrics.BottomPadding);
+        // 左右留白略收（仍保留边框空间，不像贴图皮肤那样压到 1px）。
+        Assert.True(metrics.Padding < plain.Padding, $"side={metrics.Padding} plain={plain.Padding}");
+        Assert.True(metrics.Padding >= 4);
         // 行距收紧，省下的高度全部给按键——按键比对称几何更高。
         Assert.True(metrics.Gap <= plain.Gap);
         Assert.True(metrics.KeySize > plain.KeySize,
             $"fitted={metrics.KeySize} plain={plain.KeySize}");
-        // 面板总高严格贴合目标，不撑大窗口。
-        Assert.Equal(target, metrics.PanelHeight, 1);
+        // 面板总高贴合目标（键高四舍五入到 1 位小数，4 行累积误差 ≤0.2 DIP），不撑大窗口。
+        Assert.InRange(metrics.PanelHeight, target - 0.3, target + 0.3);
     }
 
     [Fact]

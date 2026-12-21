@@ -397,7 +397,10 @@ public static class VirtualKeyboardLayouts
         double PanelHeight,
         // 顶部内边距：贴合面板时可单独收窄，把候选栏下方的空白让给按键；
         // 0 表示与 Padding 一致（兼容不带目标高度的既有调用与单测）。
-        double TopPadding = 0);
+        double TopPadding = 0,
+        // 底部内边距：贴合面板时与 TopPadding 对称，消除末排下方多余的空白；
+        // 0 表示与 Padding 一致（兼容不带目标高度的既有调用与单测）。
+        double BottomPadding = 0);
 
     /// <summary>
     /// 按面板宽度算一次键盘几何（唯一计算路径）。
@@ -420,26 +423,39 @@ public static class VirtualKeyboardLayouts
         // 键宽 / 字号 / 内边距由面板宽度等比推导，不会出现横向滚动。
         var width = Math.Max(1, panelWidth);
         var padding = NmCompat.Clamp(Math.Round(width * 0.014), 4, 10);
-        var available = Math.Max(1, width - (padding * 2));
-
-        var units = Math.Max(1, PageUnits(page));
-        var unit = available / units;
 
         // 符号页固定 4 行符号 + 1 行功能键 = 5 行，与字母页同高；
         // 小面板下统一压缩键高把 5 行放全，不滚动、不裁切。
         var rows = Math.Max(1, page.Rows.Count);
 
-        // 底部外边距保持不变；贴合面板时把顶部外边距收窄，并压缩行间距，
-        // 省下的高度全部让给按键本身，使键帽更高、两行字（如笔画「一/横」）不再挤。
+        // 贴合面板时左右略微收紧、行距压缩，省下的空间让给按键。
+        // 键盘框本身的高度、位置与候选栏下方 10 DIP 呼吸区全部保留不动，
+        // 只重分配框内上下留白：因键帽自带底边阴影预留，顶部 padding 需比底部多
+        // 抵消值，才能让「框顶→首排」与「末排→框底」视觉间距接近、下方略宽 1px。
+        // 贴图皮肤（藕粉柔）走视图层 usesImageCap 路径、四周强制 1px，不受此分配影响。
         // 仅 targetPanelHeight > 0（真实面板布局）时启用；未指定目标高度的既有调用与单测
         // 仍走完全对称的旧几何，断言不受影响。
         var topPadding = padding;
+        var bottomPadding = 0d; // 0 = 与 Padding 一致（兼容旧调用）
         var gap = NmCompat.Clamp(Math.Round(width * 0.009), 3, 8);
         if (targetPanelHeight > 0)
         {
-            topPadding = NmCompat.Clamp(Math.Round(padding * 0.22), 2, 3);
+            var basePad = NmCompat.Clamp(Math.Round(padding * 0.22), 2, 3);
+            // 非贴图键帽自带 3 DIP 底边阴影预留（SkinKeyFaceMargin 底部值），
+            // 视觉下方间距 = bottomPadding + 3、视觉上方 = topPadding。
+            // 取 top = bottom + 2 → 视觉上 4 / 下 5、下方恰大 1px（用户确认的容差）。
+            // 之前把 padding 差值直接当视觉差值，方向搞反，导致上下忽大忽小。
+            bottomPadding = basePad;
+            topPadding = basePad + 2;
+            padding = NmCompat.Clamp(Math.Round(padding * 0.65), 4, 7);
             gap = NmCompat.Clamp(Math.Round(width * 0.005), 3, 4);
         }
+
+        var effectiveBottom = bottomPadding > 0 ? bottomPadding : padding;
+        var available = Math.Max(1, width - (padding * 2));
+
+        var units = Math.Max(1, PageUnits(page));
+        var unit = available / units;
 
         // 键高：面板高度拉伸时按“目标高度 − 上下边距 − 行间距”反推，让按键纵向贴合面板
         // （此时不设 76 上限，否则面板拉高到一定程度后窗口就不再增长、下方留白）；
@@ -447,7 +463,7 @@ public static class VirtualKeyboardLayouts
         double keyHeight;
         if (targetPanelHeight > 0)
         {
-            var heightForKeys = targetPanelHeight - (topPadding + padding) - ((rows - 1) * gap);
+            var heightForKeys = targetPanelHeight - (topPadding + effectiveBottom) - ((rows - 1) * gap);
             // 符号页固定 4 行符号 + 1 行功能键，最小面板（480×320）下要放全 5 行，
             // 允许键高压到触屏下限以下（26），否则 5×40 会超出面板被裁切。
             // 其它面仍守住 40 的触屏命中下限。
@@ -463,9 +479,9 @@ public static class VirtualKeyboardLayouts
                 MaximumKeySize);
         }
 
-        var panelHeight = (rows * keyHeight) + ((rows - 1) * gap) + (topPadding + padding);
+        var panelHeight = (rows * keyHeight) + ((rows - 1) * gap) + (topPadding + effectiveBottom);
 
-        return new KeyboardMetrics(keyHeight, gap, padding, unit, available, rows, panelHeight, topPadding);
+        return new KeyboardMetrics(keyHeight, gap, padding, unit, available, rows, panelHeight, topPadding, bottomPadding);
     }
 
     /// <summary>整块键盘的高度（DIP）。所有面都是 5 行且共用同一键高，因此高度相同。</summary>
