@@ -857,7 +857,7 @@
                                                                Margin="1,0,3,0"
                                                                VerticalAlignment="Center"
                                                                Text="{Binding Rank, StringFormat='{}{0}. '}" />
-                                                    <TextBlock Text="{Binding Text}" FontSize="38" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding EffectiveText}" FontSize="38" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Viewbox>
                                         </Button>
@@ -1159,7 +1159,7 @@
                                                 CommandParameter="{Binding}"
                                                 ToolTip="{Binding Score, StringFormat='候选 {0} · 得分 {1:0.00}'}">
                                             <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="2">
-                                                <TextBlock Text="{Binding Text}" FontSize="28" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding EffectiveText}" FontSize="28" VerticalAlignment="Center" />
                                             </Viewbox>
                                         </Button>
                                     </DataTemplate>

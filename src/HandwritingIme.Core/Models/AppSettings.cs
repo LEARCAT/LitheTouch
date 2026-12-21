@@ -137,6 +137,9 @@ public sealed class AppSettings
     /// <summary>英文模式：输入前缀时显示单词补全。</summary>
     public bool EnglishCompletion { get; set; } = true;
 
+    /// <summary>中文模式：上屏一个字后给出以它开头的联想词组（默认开启）。</summary>
+    public bool ChineseAssociation { get; set; } = true;
+
     /// <summary>英文模式：候选条显示的建议条数（1..20）。</summary>
     public int EnglishSuggestionCount { get; set; } = 8;
 
@@ -146,11 +149,11 @@ public sealed class AppSettings
     /// <summary>英文模式：句首自动大写。</summary>
     public bool EnglishSentenceCapitalization { get; set; } = true;
 
-    /// <summary>手写板宽度（DIP）。</summary>
-    public double PadWidth { get; set; } = 560;
+    /// <summary>手写板宽度（DIP）。全新安装默认 540（旧版 560）。</summary>
+    public double PadWidth { get; set; } = 540;
 
-    /// <summary>手写板高度（DIP）。</summary>
-    public double PadHeight { get; set; } = Services.VirtualKeyboardLayouts.DefaultPanelHeight;
+    /// <summary>手写板高度（DIP）。全新安装默认 360（旧版随 DefaultPanelHeight=380）。</summary>
+    public double PadHeight { get; set; } = 360;
 
     public ThemeMode Theme { get; set; } = ThemeMode.Auto;
 
@@ -329,6 +332,7 @@ public sealed class AppSettings
             PageKeys = pageKeys,
             CandidateCount = NmCompat.Clamp(CandidateCount, 1, 20),
             EnglishCompletion = EnglishCompletion,
+            ChineseAssociation = ChineseAssociation,
             EnglishSuggestionCount = NmCompat.Clamp(EnglishSuggestionCount, 1, 20),
             EnglishAutoCorrect = EnglishAutoCorrect,
             EnglishSentenceCapitalization = EnglishSentenceCapitalization,

@@ -53,6 +53,7 @@ public partial class SettingsViewModel : ObservableObject
         _modeHotkeyText = settings.ModeSwitchHotkey;
         _candidateCount = settings.CandidateCount;
         _englishCompletion = settings.EnglishCompletion;
+        _chineseAssociation = settings.ChineseAssociation;
         _englishSuggestionCount = settings.EnglishSuggestionCount;
         _englishAutoCorrect = settings.EnglishAutoCorrect;
         _englishSentenceCapitalization = settings.EnglishSentenceCapitalization;
@@ -112,6 +113,9 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>视觉设置变化请求实时预览（非模态设置窗口打开期间）。</summary>
     public event EventHandler<AppSettings>? PreviewRequested;
 
+    /// <summary>选择键盘风格 / 图标配色时请求打开手写板并切到 26 键预览键帽。</summary>
+    public event EventHandler? KeyboardStylePreviewRequested;
+
     private static readonly HashSet<string> VisualPropertyNames = new(StringComparer.Ordinal)
     {
         nameof(Theme), nameof(IconTone), nameof(KeyStyle),
@@ -127,6 +131,12 @@ public partial class SettingsViewModel : ObservableObject
         if (e.PropertyName is not null && VisualPropertyNames.Contains(e.PropertyName))
         {
             PreviewRequested?.Invoke(this, BuildSettings());
+        }
+
+        // 键盘风格 / 图标配色变化：请求把手写板切到 26 键展示键帽效果。
+        if (e.PropertyName is nameof(KeyStyle) or nameof(IconTone))
+        {
+            KeyboardStylePreviewRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -260,6 +270,9 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _englishCompletion;
+
+    [ObservableProperty]
+    private bool _chineseAssociation;
 
     [ObservableProperty]
     private int _englishSuggestionCount;
@@ -613,6 +626,7 @@ public partial class SettingsViewModel : ObservableObject
         var updated = _original.Clone();
         updated.CandidateCount = CandidateCount;
         updated.EnglishCompletion = EnglishCompletion;
+        updated.ChineseAssociation = ChineseAssociation;
         updated.EnglishSuggestionCount = EnglishSuggestionCount;
         updated.EnglishAutoCorrect = EnglishAutoCorrect;
         updated.EnglishSentenceCapitalization = EnglishSentenceCapitalization;

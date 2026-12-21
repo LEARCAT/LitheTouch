@@ -222,4 +222,24 @@ public class PinyinEngineTests
 
         Assert.Contains(result.Candidates, candidate => candidate.Text == "喵喵");
     }
+
+    [Fact]
+    public void QueryAssociations_ByFirstChar_ReturnsMultiCharWordsByFrequency()
+    {
+        var lexicon = CreateLexicon();
+
+        var zhong = lexicon.QueryAssociations('中', 10);
+        Assert.Contains("中国", zhong);
+        Assert.DoesNotContain("中", zhong); // 单字不作为联想词
+
+        var ni = lexicon.QueryAssociations('你', 10);
+        Assert.Equal("你好吗", ni[0]); // 词频 900 > 725
+        Assert.Contains("你好", ni);
+
+        var limited = lexicon.QueryAssociations('你', 1);
+        Assert.Single(limited);
+        Assert.Equal("你好吗", limited[0]);
+
+        Assert.Empty(lexicon.QueryAssociations('不', 10)); // 测试词库无「不」开头词条
+    }
 }

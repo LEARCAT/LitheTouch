@@ -51,6 +51,8 @@ public partial class PadViewModel : ObservableObject
     private bool _isEnglishWordMode;
     private InputMode? _pendingInputMode;
     private readonly List<RecognitionCandidate> _candidatePool = new();
+    /// <summary>中文联想：当前候选池是联想结果时，记录已上屏的首字（点选时只补后续部分）。</summary>
+    private char? _associationChar;
 
     /// <summary>进入数字 / 符号二级面板前的键盘面，用于「返回」精确还原（26/9 键、笔画不串面）。</summary>
     private PadKeyboardFace _faceBeforeSecondary = PadKeyboardFace.Letters;
@@ -765,6 +767,61 @@ public partial class PadViewModel : ObservableObject
         }
     }
 
+    // 键盘风格 / 图标配色预览：临时切到拼音 26 键展示键帽，关闭设置后还原。
+    private InputMode? _stylePreviewMode;
+    private PinyinKeyboardLayoutMode? _stylePreviewLayout;
+    private bool? _stylePreviewVisible;
+
+    /// <summary>选择键盘风格 / 图标配色时调用：临时切到拼音 26 键字母面展示效果。</summary>
+    public void EnterKeyboardStylePreview()
+    {
+        if (_stylePreviewMode is null)
+        {
+            _stylePreviewMode = InputMode;
+            _stylePreviewLayout = PinyinKeyboardLayout;
+            _stylePreviewVisible = IsKeyboardVisible;
+        }
+
+        // 拼音引擎未就绪时 SetInputMode 会挂起，直接设置状态即可预览键帽。
+        if (_pinyinEngine is not null && InputMode != InputMode.Pinyin)
+        {
+            SetInputMode(InputMode.Pinyin);
+        }
+
+        PinyinKeyboardLayout = PinyinKeyboardLayoutMode.Qwerty26;
+        KeyboardFace = PadKeyboardFace.Letters;
+        IsKeyboardVisible = true;
+    }
+
+    /// <summary>设置窗口关闭时还原预览前的输入状态（只还原模式/布局，风格由正常设置链路决定）。</summary>
+    public void ExitKeyboardStylePreview()
+    {
+        if (_stylePreviewMode is not { } mode)
+        {
+            return;
+        }
+
+        var layout = _stylePreviewLayout;
+        var visible = _stylePreviewVisible;
+        _stylePreviewMode = null;
+        _stylePreviewLayout = null;
+        _stylePreviewVisible = null;
+
+        if (layout is { } l)
+        {
+            PinyinKeyboardLayout = l;
+        }
+        if (_pinyinEngine is not null && InputMode != mode)
+        {
+            SetInputMode(mode);
+        }
+        KeyboardFace = FaceForMode(InputMode);
+        if (visible is { } v)
+        {
+            IsKeyboardVisible = v;
+        }
+    }
+
     /// <summary>数字 / 符号面板的「返回」：回到进入前的键盘面（26/9 键、笔画、英文各自还原）。</summary>
     public void ReturnFromSecondaryFace()
     {
@@ -829,7 +886,11 @@ public partial class PadViewModel : ObservableObject
         }
     }
 
-    public void ApplySettings(AppSettings settings)
+    /// <summary>
+    /// 应用设置。applyDefaultInputMode 仅启动时为 true：运行中保存设置不应把用户当前
+    /// 切换的输入模式重置回 DefaultInputMode（默认输入方式只在软件启动时生效）。
+    /// </summary>
+    public void ApplySettings(AppSettings settings, bool applyDefaultInputMode = true)
     {
         NmCompat.ThrowIfNull(settings);
 
@@ -850,9 +911,12 @@ public partial class PadViewModel : ObservableObject
         _recognitionThrottle.Reset();
         RebuildPinyinEngine();
         RebuildEnglishEngine();
-        SetInputMode(settings.DefaultInputMode);
+        if (applyDefaultInputMode)
+        {
+            SetInputMode(settings.DefaultInputMode);
+        }
 
-        // DefaultInputMode 与当前模式相同时 SetInputMode 会提前返回，这里补一次布局恢复。
+        // 保存设置时不切模式，只按当前模式恢复布局（用户运行中切换的模式保持状态）。
         KeyboardFace = FaceForMode(InputMode);
         _faceBeforeSecondary = KeyboardFace;
         IsKeyboardVisible = ExpandedForMode(InputMode, settings);
@@ -1733,11 +1797,16 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void OpenSettings() => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>把当前模式的键盘面与展开状态重新套一遍（显示面板 / 应用设置时用）。</summary>
+    /// <summary>
+    /// 面板重新显示时刷新布局：保留用户上次使用的键盘面（数字 / 符号等二级面）。
+    /// 键盘面重置只由模式切换（OnInputModeChanged）负责；这里再重置会把数字面打回
+    /// 拼音主面，表现为「切到数字，焦点离开再点回来就变拼音」。
+    /// </summary>
     private void ApplyCurrentModeLayout()
     {
-        KeyboardFace = FaceForMode(InputMode);
-        IsKeyboardVisible = ExpandedForMode(InputMode, _settingsAccessor());
+        // 数字 / 符号二级面没有编码行，必须保持展开才可见；其余按模式偏好恢复。
+        IsKeyboardVisible = (KeyboardFace is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols)
+            || ExpandedForMode(InputMode, _settingsAccessor());
         OnLayoutChanged();
     }
 
@@ -2369,6 +2438,7 @@ public partial class PadViewModel : ObservableObject
         PageIndex = 0;
         PageCount = 0;
         _englishCase.ResetWord();
+        _associationChar = null;
         ClearCandidatePool();
     }
 
@@ -2521,6 +2591,72 @@ public partial class PadViewModel : ObservableObject
             _englishCase.ResetWord();
             StatusText = "候选已清空，可重新输入字母";
         }
+    }
+
+    /// <summary>
+    /// 中文联想：上屏一个汉字后，按该字查词库里的多字词填入候选池。
+    /// 候选 Text 存后续部分、DisplayText 显示完整词组（如「中国」），点选直接上屏后续部分。
+    /// 仅普通中文上屏触发；语音、符号、英文等 recordDictionary=false 的场景不触发。
+    /// </summary>
+    private void TryFillAssociation(string committedText, bool recordDictionary)
+    {
+        _associationChar = null;
+        if (!recordDictionary || string.IsNullOrEmpty(committedText))
+        {
+            return;
+        }
+
+        if (InputMode is not (InputMode.Pinyin or InputMode.Stroke or InputMode.Handwriting))
+        {
+            return;
+        }
+
+        if (!_settingsAccessor().ChineseAssociation)
+        {
+            return;
+        }
+
+        // 取最后一个汉字作为联想首字。
+        var firstChar = ' ';
+        for (var i = committedText.Length - 1; i >= 0; i--)
+        {
+            if (committedText[i] >= '一' && committedText[i] <= '鿿')
+            {
+                firstChar = committedText[i];
+                break;
+            }
+        }
+
+        if (firstChar == ' ')
+        {
+            return;
+        }
+
+        var lexicon = _pinyinLexicon ?? PinyinLexicon.Instance;
+        var words = lexicon.QueryAssociations(firstChar, NmCompat.Clamp(_pageSize, 1, 20));
+        if (words.Count == 0)
+        {
+            return;
+        }
+
+        _associationChar = firstChar;
+        _candidatePool.Clear();
+        _candidatePanelPage = 0;
+        for (var index = 0; index < words.Count; index++)
+        {
+            var fullWord = words[index];
+            // Text 只存待上屏的后续部分（首字已上屏）；DisplayText 显示完整词组。
+            var remaining = fullWord.Length > 1 ? fullWord[1..] : fullWord;
+            _candidatePool.Add(new RecognitionCandidate(remaining, 1d - (index * 0.01d), "association")
+            {
+                Rank = index + 1,
+                DisplayText = fullWord,
+            });
+        }
+
+        CodeDisplay = string.Empty;
+        SetPage(0);
+        StatusText = $"联想「{firstChar}」：点选续接，Esc 清空";
     }
 
     private void SetPage(int pageIndex, int? pageSize = null)
@@ -3207,6 +3343,8 @@ public partial class PadViewModel : ObservableObject
                 ClearCodeInternal();
                 RefreshTargetHint();
                 StatusText = $"已上屏：{text}";
+                // 中文联想：上屏一个字后给出以它开头的词组候选（仅普通中文上屏，跳过语音/符号）。
+                TryFillAssociation(text, recordDictionary);
                 return true;
             }
 

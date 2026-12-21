@@ -961,6 +961,12 @@ public partial class App : Application
             _settingsWindow = window;
 
             viewModel.PreviewRequested += (_, preview) => ApplyVisualPreview(preview);
+            viewModel.KeyboardStylePreviewRequested += (_, _) =>
+            {
+                // 选择键盘风格 / 图标配色：显示手写板并切到 26 键，实时预览键帽效果。
+                ShowPad(captureTarget: false);
+                _padViewModel.EnterKeyboardStylePreview();
+            };
             viewModel.LicenseChanged += (_, activated) =>
             {
                 // 授权成功后立刻移除面板水印，无需重启。
@@ -1124,6 +1130,11 @@ public partial class App : Application
         {
             ErrorLog.AppendException("设置窗口关闭处理失败", ex);
         }
+        finally
+        {
+            // 还原键盘风格 / 配色预览期间临时切换的输入模式与布局。
+            _padViewModel.ExitKeyboardStylePreview();
+        }
     }
 
     /// <summary>
@@ -1191,7 +1202,8 @@ public partial class App : Application
 
         AccentColorService.Apply(_settings.IconTone);
 
-        _padViewModel.ApplySettings(_settings);
+        // 保存设置时不重置用户当前输入模式；默认输入方式只在软件启动时应用。
+        _padViewModel.ApplySettings(_settings, applyDefaultInputMode: false);
         _tray?.UpdateHotkeyText(_settings.Hotkey);
         // 图标配色：悬浮球与托盘按同一个 tone 同步切换。
         _ball?.SetIconTone(_settings.IconTone);

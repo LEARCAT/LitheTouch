@@ -8,5 +8,10 @@ public sealed record RecognitionCandidate(string Text, double Score = 0d, string
 {
     public int Rank { get; init; }
 
+    /// <summary>候选条显示文本。未设置时回退到 Text；联想候选用它显示完整词组，Text 只存待上屏的后续部分。</summary>
+    public string? DisplayText { get; init; }
+
+    public string EffectiveText => string.IsNullOrEmpty(DisplayText) ? Text : DisplayText;
+
     public bool HasText => !string.IsNullOrWhiteSpace(Text);
 }

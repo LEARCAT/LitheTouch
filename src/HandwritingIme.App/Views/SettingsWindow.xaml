@@ -30,6 +30,13 @@
         <!-- 授权成功专用绿色，不受图标配色（石墨/松绿等）影响。 -->
         <SolidColorBrush x:Key="LicenseSuccessBrush" Color="#2E9E5B" />
 
+        <!-- 内容区滚动：启用触摸滑动（Win7 / .NET 4.0+ 均支持 PanningMode），鼠标滚轮行为不变。 -->
+        <Style x:Key="TouchScrollViewer" TargetType="ScrollViewer">
+            <Setter Property="PanningMode" Value="VerticalOnly" />
+            <Setter Property="PanningRatio" Value="1" />
+            <Setter Property="PanningDeceleration" Value="0.001" />
+        </Style>
+
         <!-- 设置项：一行一个，左侧标题 + 说明，右侧控件；分隔线比边框浅一档。 -->
         <Style x:Key="SettingRowBorder" TargetType="Border">
             <Setter Property="Padding" Value="0,13" />
@@ -197,7 +204,7 @@
                                         CornerRadius="0"
                                         MinWidth="{TemplateBinding ActualWidth}"
                                         Margin="0,2,0,0">
-                                    <ScrollViewer MaxHeight="260">
+                                    <ScrollViewer MaxHeight="260" Style="{StaticResource TouchScrollViewer}">
                                         <ItemsPresenter />
                                     </ScrollViewer>
                                 </Border>
@@ -397,7 +404,10 @@
                       x:Name="TitleBar"
                       Height="54"
                       Background="Transparent"
-                      MouseLeftButtonDown="OnTitleBarMouseDown">
+                      MouseLeftButtonDown="OnTitleBarMouseDown"
+                      PreviewTouchDown="OnTitleBarTouchDown"
+                      PreviewTouchMove="OnTitleBarTouchMove"
+                      PreviewTouchUp="OnTitleBarTouchUp">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
                         <TextBlock Text="轻格手写"
                                    FontSize="14"
@@ -443,7 +453,7 @@
                                 <TextBlock Grid.Column="1" Text="键盘布局" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="键盘布局" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -600,7 +610,7 @@
                                 <TextBlock Grid.Column="1" Text="悬浮图标" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="悬浮图标" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -681,7 +691,7 @@
                                 <TextBlock Grid.Column="1" Text="自动弹出" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="自动弹出" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -748,7 +758,7 @@
                                 <TextBlock Grid.Column="1" Text="外观风格" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="外观与模糊音" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -829,7 +839,7 @@
                                 <TextBlock Grid.Column="1" Text="手写识别" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="手写识别" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -919,11 +929,21 @@
                                 <TextBlock Grid.Column="1" Text="中英输入" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="中英输入" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
                                 <TextBlock Text="补全、纠错、大小写与拼音模糊音" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
+
+                                <Border Style="{StaticResource SettingRowBorder}">
+                                    <StackPanel>
+                                        <CheckBox Style="{StaticResource SettingCheckBox}"
+                                                  Content="中文上屏后显示联想词组"
+                                                  IsChecked="{Binding ChineseAssociation}" />
+                                        <TextBlock Text="例如打出「中」后，候选显示「中国 / 中文 / 中心」等词组。"
+                                                   Style="{StaticResource SettingHint}" />
+                                    </StackPanel>
+                                </Border>
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <CheckBox Style="{StaticResource SettingCheckBox}"
@@ -992,7 +1012,7 @@
                                 <TextBlock Grid.Column="1" Text="语音识别" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="语音输入" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -1102,7 +1122,7 @@
                                 <TextBlock Grid.Column="1" Text="词库管理" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="词库管理" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -1162,7 +1182,7 @@
                                 <TextBlock Grid.Column="1" Text="高级设置" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="上屏与交互" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
@@ -1281,7 +1301,7 @@
                                             <TextBlock Text="许可协议" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </TabItem.Header>
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
+                                    <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
                                         <TextBlock Text="{Binding LicenseAgreementText, Mode=OneTime}"
                                                    TextWrapping="Wrap" FontSize="12" LineHeight="19"
                                                    Foreground="{DynamicResource PanelForeground}" Margin="0,0,10,0" />
@@ -1295,7 +1315,7 @@
                                             <TextBlock Text="注意事项" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </TabItem.Header>
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
+                                    <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
                                         <StackPanel Margin="0,0,10,0">
                                             <TextBlock Text="请认真阅读以下注意事项：" FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,8" />
@@ -1326,7 +1346,7 @@
                                             <TextBlock Text="授权" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </TabItem.Header>
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
+                                    <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
                                         <StackPanel Margin="0,0,10,0">
                                             <TextBlock Text="授权状态" Style="{StaticResource SettingTitle}" />
 
@@ -1495,7 +1515,7 @@
                                 <TextBlock Grid.Column="1" Text="关于软件" Style="{StaticResource NavHeaderTitle}" />
                             </Grid>
                         </TabItem.Header>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
                                 <TextBlock Text="轻格手写 LitheTouch" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />

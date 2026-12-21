@@ -443,6 +443,17 @@ public partial class HandwritingPadWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>
+    /// 安全取父节点：VisualTreeHelper.GetParent 只接受 Visual / Visual3D，
+    /// 遇到 Run / TextBlock 内联文本（ContentElement）会抛
+    /// "'System.Windows.Documents.Run' is not a Visual or Visual3D"。
+    /// 触点的 OriginalSource 在 Win7 上常落在文本节点上，故对非 Visual 走逻辑树兜底。
+    /// </summary>
+    private static DependencyObject? SafeGetParent(DependencyObject element)
+        => element is Visual || element is System.Windows.Media.Media3D.Visual3D
+            ? VisualTreeHelper.GetParent(element)
+            : LogicalTreeHelper.GetParent(element);
+
     /// <summary>从触点向上找最近的按钮；找不到（画布 / 空白处）返回 null。</summary>
     private static ButtonBase? FindButtonAncestor(DependencyObject? element)
     {
@@ -458,7 +469,7 @@ public partial class HandwritingPadWindow : Window
                 break;
             }
 
-            element = VisualTreeHelper.GetParent(element);
+            element = SafeGetParent(element);
         }
 
         return null;
@@ -559,7 +570,7 @@ public partial class HandwritingPadWindow : Window
                 break;
             }
 
-            cursor = VisualTreeHelper.GetParent(cursor);
+            cursor = SafeGetParent(cursor);
         }
 
         return false;

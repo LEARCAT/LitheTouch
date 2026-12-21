@@ -93,10 +93,11 @@ if (Test-Path -LiteralPath $staleCore) {
 Write-Step "强制重建（$Configuration，避免增量缓存发布旧 DLL）"
 # WPF 的 .g.resources（BAML + PNG 资源）在 obj 下生成；新增 Resource 项后增量构建
 # 不会重新生成 .g.resources，导致新加的 PNG 没编进程序集（贴图皮肤显示不出来）。
-# 强制删除 App 项目的 obj/$Configuration 目录，确保资源从零重新生成。
-$appObjDir = Join-Path $PSScriptRoot ('artifacts\win\obj\HandwritingIme.App\' + $Configuration)
-if (Test-Path -LiteralPath $appObjDir) {
-    Remove-Item -LiteralPath $appObjDir -Recurse -Force
+# 只需删除 App 项目生成的 .g.resources（BAML + PNG 聚合资源），即可强制重新生成；
+# 无需删除整个 obj 目录（那样会触发批量删除保护，且 --no-incremental 已重建代码）。
+$appResourceFile = Join-Path $PSScriptRoot ('artifacts\win\obj\HandwritingIme.App\' + $Configuration + '\net48\HandwritingIme.g.resources')
+if (Test-Path -LiteralPath $appResourceFile) {
+    Remove-Item -LiteralPath $appResourceFile -Force
 }
 & $dotnet build $solution -c $Configuration --no-restore --no-incremental --nologo @buildProperties
 if ($LASTEXITCODE -ne 0) { throw '强制重建失败' }

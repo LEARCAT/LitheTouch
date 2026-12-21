@@ -141,6 +141,48 @@ public partial class SettingsWindow : Window
         }
     }
 
+    // 自绘标题栏触摸拖动：Win7 上 DragMove 对触摸不可靠，改用触点位移直接改窗口坐标。
+    private int _titleTouchId = -1;
+    private Point _titleTouchOrigin;
+    private Point _windowOrigin;
+
+    private void OnTitleBarTouchDown(object sender, TouchEventArgs e)
+    {
+        if (_titleTouchId != -1)
+        {
+            return;
+        }
+
+        _titleTouchId = e.TouchDevice.Id;
+        _titleTouchOrigin = e.GetTouchPoint(this).Position;
+        _windowOrigin = new Point(Left, Top);
+        e.Handled = true;
+    }
+
+    private void OnTitleBarTouchMove(object sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id != _titleTouchId)
+        {
+            return;
+        }
+
+        var current = e.GetTouchPoint(this).Position;
+        Left = _windowOrigin.X + (current.X - _titleTouchOrigin.X);
+        Top = _windowOrigin.Y + (current.Y - _titleTouchOrigin.Y);
+        e.Handled = true;
+    }
+
+    private void OnTitleBarTouchUp(object sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id != _titleTouchId)
+        {
+            return;
+        }
+
+        _titleTouchId = -1;
+        e.Handled = true;
+    }
+
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
         Result = null;

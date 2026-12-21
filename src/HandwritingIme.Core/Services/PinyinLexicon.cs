@@ -21,6 +21,8 @@ public sealed class PinyinLexicon
     private readonly TokenTrie _abbreviationTrie;
     private readonly Dictionary<char, int> _characterFrequencies;
     private readonly IReadOnlyDictionary<string, long> _syllableFrequencies;
+    // 中文联想：首字 → 以该字开头的多字词（按词频降序）。上屏后按末字查词组。
+    private readonly Dictionary<char, LexiconWord[]> _associationIndex;
 
     private PinyinLexicon(
         List<LexiconWord> words,
@@ -52,6 +54,34 @@ public sealed class PinyinLexicon
                     word.Frequency);
             }
         }
+
+        // 联想索引：只收多字词（长度≥2），按首字分组、组内按词频降序。
+        // 用 ToLookup 一次成组，避免运行时反复扫描 40 万词条。
+        var groups = words
+            .Where(word => word.Text.Length >= 2)
+            .GroupBy(word => word.Text[0]);
+        _associationIndex = new Dictionary<char, LexiconWord[]>(groups.Count());
+        foreach (var group in groups)
+        {
+            _associationIndex[group.Key] = group
+                .OrderByDescending(word => word.Frequency)
+                .ThenBy(word => word.Text, StringComparer.Ordinal)
+                .ToArray();
+        }
+    }
+
+    /// <summary>
+    /// 中文联想：取以 <paramref name="firstChar"/> 开头的多字词，按词频降序返回前
+    /// <paramref name="maxCount"/> 个。用于上屏一个字后给出可续接的词组候选。
+    /// </summary>
+    public IReadOnlyList<string> QueryAssociations(char firstChar, int maxCount)
+    {
+        if (maxCount <= 0 || !_associationIndex.TryGetValue(firstChar, out var words))
+        {
+            return Array.Empty<string>();
+        }
+
+        return words.Take(maxCount).Select(word => word.Text).ToArray();
     }
 
     public static PinyinLexicon Instance => Default.Value;
