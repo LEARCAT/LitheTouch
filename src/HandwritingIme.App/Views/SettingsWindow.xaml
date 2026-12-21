@@ -1417,9 +1417,9 @@
                                             <TextBlock Text="购买与咨询" Style="{StaticResource SettingTitle}" Margin="0,6,0,0" />
                                             <TextBlock Style="{StaticResource SettingHint}">
                                                 <Run Text="官网：" />
-                                                <Hyperlink NavigateUri="https://lithesoft.funirst.com"
+                                                <Hyperlink NavigateUri="https://www.lithesoft.com/"
                                                            RequestNavigate="OnHyperlinkRequestNavigate">
-                                                    <Run Text="lithesoft.funirst.com" />
+                                                    <Run Text="www.lithesoft.com" />
                                                 </Hyperlink>
                                             </TextBlock>
                                             <TextBlock Style="{StaticResource SettingHint}" Margin="0,2,0,0">
@@ -1530,11 +1530,11 @@
                                 <TextBlock Text="本软件不提供任何担保，使用风险由使用者自行承担。" Style="{StaticResource SettingHint}" />
                                 <TextBlock Style="{StaticResource SettingHint}" Margin="0,10,0,0">
                                     <Run Text="项目主页：" />
-                                    <Hyperlink NavigateUri="https://lithesoft.funirst.com"
+                                    <Hyperlink NavigateUri="https://www.lithesoft.com/"
                                                RequestNavigate="OnHyperlinkRequestNavigate"
                                                TextDecorations="{x:Null}"
                                                Foreground="{DynamicResource AccentBrush}">
-                                        <Run Text="https://lithesoft.funirst.com" />
+                                        <Run Text="https://www.lithesoft.com/" />
                                     </Hyperlink>
                                 </TextBlock>
                                 <TextBlock Text="源码仓库" Style="{StaticResource SettingTitle}" Margin="0,12,0,0" />
