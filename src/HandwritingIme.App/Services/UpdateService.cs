@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using HandwritingIme.Core.Services;
 
@@ -31,12 +32,15 @@ public sealed class UpdateService
         "LitheTouch",
         "Updates");
 
-    /// <summary>Inno Setup 按用户安装的默认位置；助手安装完成后从这里拉起新版。</summary>
-    public static string InstalledExePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Programs",
-        "LitheTouch",
-        "LitheTouch.exe");
+    /// <summary>当前运行的品牌 exe 路径，作为更新助手定位新版安装位置的优先候选。</summary>
+    public static string CurrentExePath
+    {
+        get
+        {
+            var branded = Path.Combine(AppContext.BaseDirectory, "LitheTouch.exe");
+            return File.Exists(branded) ? branded : NmCompat.ProcessPath;
+        }
+    }
 
     /// <summary>只检查，不下载。两端互不阻塞，任一端的 Release 都能单独给出结果。</summary>
     public async Task<UpdateCheckResult> CheckAsync(string currentVersion, CancellationToken cancellationToken = default)
@@ -233,18 +237,14 @@ public sealed class UpdateService
     /// </summary>
     public static Process? StartInstallerHelper(string installerPath)
     {
-        var exe = NmCompat.ProcessPath;
+        var exe = CurrentExePath;
         if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
         {
-            exe = Path.Combine(AppContext.BaseDirectory, "LitheTouch.exe");
+            return null;
         }
 
-        if (!File.Exists(exe))
-        {
-            exe = Path.Combine(AppContext.BaseDirectory, "LitheTouch.exe");
-        }
-
-        var start = new ProcessStartInfo(exe)
+        var helperExe = EnsureHelperExe(exe);
+        var start = new ProcessStartInfo(helperExe)
         {
             UseShellExecute = false,
             WorkingDirectory = Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
@@ -254,7 +254,42 @@ public sealed class UpdateService
         start.AddArgument("--wait-pid");
         start.AddArgument(NmCompat.ProcessId.ToString());
         start.AddArgument("--launch");
-        start.AddArgument(InstalledExePath);
+        start.AddArgument(exe);
         return Process.Start(start);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLink(
+        string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
+    /// <summary>
+    /// 用同目录硬链接给更新助手起一个独立进程名。安装与旧版卸载都会执行
+    /// taskkill /F /T /IM LitheTouch.exe，若助手同名会被连带杀掉（含它启动的安装进程），
+    /// 导致安装后无人拉起新版；硬链接与 exe 共享内容、同目录 DLL 依赖不变，
+    /// 清空安装目录时会被一并删除。文件系统不支持时回退原 exe。
+    /// </summary>
+    private static string EnsureHelperExe(string exe)
+    {
+        var helper = Path.Combine(
+            Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+            "LitheTouchUpdateHelper.exe");
+        try
+        {
+            if (File.Exists(helper))
+            {
+                File.Delete(helper);
+            }
+
+            if (CreateHardLink(helper, exe, IntPtr.Zero))
+            {
+                return helper;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.AppendException("创建更新助手独立进程名失败，回退默认方式", ex);
+        }
+
+        return exe;
     }
 }

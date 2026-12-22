@@ -1,14 +1,20 @@
 using System.Diagnostics;
 using System.IO;
+using Microsoft.Win32;
 
 namespace HandwritingIme.App.Services;
 
 /// <summary>
 /// --apply-update 助手流程。主程序退出后由这个独立进程安装新版，
 /// 避免 Windows 上「旧exe仍在运行就被覆盖」导致更新失败。
+/// 新版自启动由安装包 [Run] 负责；助手只在 [Run] 未触发时按实际安装位置兜底拉起。
 /// </summary>
 public static class UpdateHelper
 {
+    private const string UninstallSubKey =
+        @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6B9E3A8E-4D4C-4B7A-9F31-D5A2E6F0C7B1}_is1";
+    private const string ExeName = "LitheTouch.exe";
+
     public static async Task RunAsync(string[] args)
     {
         var installer = FindValue(args, "--apply-update");
@@ -21,8 +27,10 @@ public static class UpdateHelper
             return;
         }
 
-        if (int.TryParse(waitPid, out var parentPid) && parentPid > 0)
+        var parentPid = 0;
+        if (int.TryParse(waitPid, out var pid) && pid > 0)
         {
+            parentPid = pid;
             await WaitForExitAsync(parentPid).ConfigureAwait(false);
         }
 
@@ -38,6 +46,12 @@ public static class UpdateHelper
             install.AddArgument("/NORESTART");
             install.AddArgument("/SP-");
             install.AddArgument("/SUPPRESSMSGBOXES");
+            // 传旧主进程 PID，让安装包只结束旧实例：
+            // 助手与旧主程序同名 LitheTouch.exe，若不传则 taskkill /IM 会连带杀掉助手和安装进程。
+            if (parentPid > 0)
+            {
+                install.AddArgument($"/OLDPID={parentPid}");
+            }
 
             using var process = Process.Start(install);
             if (process is not null)
@@ -52,7 +66,14 @@ public static class UpdateHelper
             }
 
             ErrorLog.AppendLine("更新助手：安装完成");
-            File.Delete(installer);
+            try
+            {
+                File.Delete(installer);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.AppendException("更新助手：删除下载缓存失败", ex);
+            }
         }
         catch (Exception ex)
         {
@@ -60,17 +81,118 @@ public static class UpdateHelper
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(launch) && File.Exists(launch))
+        // 给安装包 [Run] 启动的新版留出出现时间，避免重复拉起触发单实例提示。
+        await Task.Delay(600).ConfigureAwait(false);
+        if (IsMainAppRunning())
         {
-            try
+            ErrorLog.AppendLine("更新助手：新版已启动");
+            return;
+        }
+
+        var exe = ResolveLaunchPath(launch);
+        if (exe is null)
+        {
+            ErrorLog.AppendLine("更新助手：找不到新版程序，无法自启动");
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe)
             {
-                Process.Start(new ProcessStartInfo(launch) { UseShellExecute = true });
-            }
-            catch (Exception ex)
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(exe),
+            });
+            ErrorLog.AppendLine($"更新助手：已启动新版 {exe}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.AppendException("更新助手：启动新版失败", ex);
+        }
+    }
+
+    /// <summary>按「实际安装位置 → 旧版运行路径 → 已知默认目录」定位新版 exe。</summary>
+    public static string? ResolveLaunchPath(string? preferred)
+    {
+        foreach (var path in EnumerateCandidates(preferred))
+        {
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
             {
-                ErrorLog.AppendException("更新助手：启动新版失败", ex);
+                return path;
             }
         }
+
+        return null;
+    }
+
+    private static IEnumerable<string?> EnumerateCandidates(string? preferred)
+    {
+        // 安装程序写入的卸载注册表键最权威：官方版在 D:\LitheTouch，社区版在 %LOCALAPPDATA%。
+        foreach (var path in FromUninstallRegistry())
+        {
+            yield return path;
+        }
+
+        if (!string.IsNullOrWhiteSpace(preferred))
+        {
+            yield return preferred;
+        }
+
+        yield return Path.Combine("D:\\", "LitheTouch", ExeName);
+        yield return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "LitheTouch", ExeName);
+    }
+
+    private static IEnumerable<string> FromUninstallRegistry()
+    {
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var subKey = baseKey.OpenSubKey(UninstallSubKey);
+            var exe = ReadUninstallExe(subKey);
+            if (exe is not null)
+            {
+                yield return exe;
+            }
+        }
+
+        using var userKey = Registry.CurrentUser.OpenSubKey(UninstallSubKey);
+        var userExe = ReadUninstallExe(userKey);
+        if (userExe is not null)
+        {
+            yield return userExe;
+        }
+    }
+
+    private static string? ReadUninstallExe(RegistryKey? key)
+    {
+        var cmd = key?.GetValue("UninstallString") as string;
+        var trimmed = cmd?.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
+
+        var dir = Path.GetDirectoryName(trimmed);
+        return string.IsNullOrWhiteSpace(dir) ? null : Path.Combine(dir, ExeName);
+    }
+
+    private static bool IsMainAppRunning()
+    {
+        var selfId = Process.GetCurrentProcess().Id;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExeName)))
+        {
+            using (process)
+            {
+                if (process.Id != selfId)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static string? FindValue(string[] args, string flag)

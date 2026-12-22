@@ -51,9 +51,11 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-; 全新安装：保留「立即运行」勾选；升级安装：安装完成自动启动（版本提示见 CurPageChanged）。
+; 全新安装：保留「立即运行」勾选；升级安装完成后自动启动（版本提示见 CurPageChanged）。
+; 升级分支不加 skipifsilent：静默升级（在线更新）也由安装包按 {app} 兜底拉起新版，
+; 助手检测到已运行便不会重复启动，避免更新完成后软件不自启或双开。
 Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent; Check: FreshInstall
-Filename: "{app}\{#AppExeName}"; Flags: nowait skipifsilent; Check: IsUpgrade
+Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsUpgrade
 
 [UninstallDelete]
 ; 连同安装目录一起删除：即使里面有安装时未登记的文件（运行期生成、旧版残留等）也不保留文件夹。
@@ -100,6 +102,37 @@ begin
   end;
 end;
 
+{ 在线更新助手会以 /OLDPID=<主程序PID> 调用安装包；只有纯数字才认为有效。 }
+function OldPidParam: String;
+var
+  S: String;
+  I: Integer;
+begin
+  Result := '';
+  S := Trim(ExpandConstant('{param:OLDPID}'));
+  for I := 1 to Length(S) do
+    if (S[I] < '0') or (S[I] > '9') then
+      Exit;
+  Result := S;
+end;
+
+{ 精确结束旧主程序，不能用 taskkill /F /T /IM LitheTouch.exe：
+  更新助手与旧主程序同名，全量结束会把助手及它启动的安装进程一起杀掉，
+  导致安装完成后无人拉起新版。用户手动卸载（无 OLDPID）时才回退全量结束。 }
+procedure TerminateOldMainProcess;
+var
+  OldPid: String;
+  ErrorCode: Integer;
+begin
+  OldPid := OldPidParam;
+  if OldPid <> '' then
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /PID ' + OldPid,
+         '', SW_HIDE, ewWaitUntilTerminated, ErrorCode)
+  else
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + LitheExeName,
+         '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+end;
+
 function OldLitheInstallExists: Boolean;
 begin
   Result := RegKeyExists(HKLM, LitheUninstallKey) or
@@ -110,7 +143,7 @@ end;
 
 function SilentUninstallAt(RootKey: Integer): Boolean;
 var
-  Cmd, Exe: String;
+  Cmd, Exe, UninstallArgs, OldPid: String;
   ErrorCode: Integer;
   WaitTick: Integer;
 begin
@@ -136,12 +169,15 @@ begin
   end;
 
   { 先结束可能正在运行的主程序：早期版本的卸载程序没有这段逻辑，
-    否则 exe 被占用会导致旧版卸载不干净。 }
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + LitheExeName,
-       '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    否则 exe 被占用会导致旧版卸载不干净。按 OLDPID 精确结束，避免误杀更新助手。 }
+  TerminateOldMainProcess;
   Sleep(600);
 
-  if Exec(Exe, '/SILENT /NORESTART /NOCANCEL', '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
+  OldPid := OldPidParam;
+  UninstallArgs := '/SILENT /NORESTART /NOCANCEL';
+  if OldPid <> '' then
+    UninstallArgs := UninstallArgs + ' /OLDPID=' + OldPid;
+  if Exec(Exe, UninstallArgs, '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
   begin
     { 轮询等待卸载注册表键消失，最多 2 秒；卸载程序通常立即删除该键并提前退出，
       慢机器 / 杀软扫描时留足余量，避免误判卸载失败。 }
