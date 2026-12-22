@@ -34,6 +34,19 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void IdleHideFloatingBall_SurvivesNormalizeCloneAndJson()
+    {
+        var settings = new AppSettings { IdleHideFloatingBall = true };
+
+        Assert.True(settings.Normalize().IdleHideFloatingBall);
+        Assert.True(settings.Clone().IdleHideFloatingBall);
+
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings));
+        Assert.NotNull(restored);
+        Assert.True(restored!.IdleHideFloatingBall);
+    }
+
+    [Fact]
     public void RestrictForLicense_Unactivated_ClampsPremiumOptions()
     {
         var settings = new AppSettings

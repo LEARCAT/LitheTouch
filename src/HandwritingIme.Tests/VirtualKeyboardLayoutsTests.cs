@@ -76,10 +76,44 @@ public class VirtualKeyboardLayoutsTests
         var word = VirtualKeyboardLayouts.BuildLetters(englishWordMode: true);
 
         Assert.Contains(AllKeys(pinyin), key => key.Label == "分词" && key.Action == KeyboardKeyAction.Segment);
-        Assert.Contains(AllKeys(direct), key => key.Label == "字母" && key.Action == KeyboardKeyAction.WordModeToggle);
+        // 英文直上屏面：功能键改为「小写 / 大写」切换键（原「字母」）。
+        Assert.Contains(AllKeys(direct), key => key.Label == "小写" && key.Action == KeyboardKeyAction.WordModeToggle);
         Assert.Contains(AllKeys(word), key => key.Label == "单词" && key.Action == KeyboardKeyAction.WordModeToggle);
         Assert.DoesNotContain(AllKeys(direct), key => key.Action == KeyboardKeyAction.Segment);
         Assert.DoesNotContain(AllKeys(word), key => key.Action == KeyboardKeyAction.Segment);
+    }
+
+    [Fact]
+    public void Letters_EnglishUpperCase_ShowsUppercaseKeycaps()
+    {
+        var lower = VirtualKeyboardLayouts.BuildLetters(englishWordMode: false, englishUpper: false);
+        var upper = VirtualKeyboardLayouts.BuildLetters(englishWordMode: false, englishUpper: true);
+
+        Assert.Contains(AllKeys(lower), key => key.Label == "q" && key.Action == KeyboardKeyAction.Letter);
+        Assert.Contains(AllKeys(lower), key => key.Label == "小写" && key.Action == KeyboardKeyAction.WordModeToggle);
+        Assert.Contains(AllKeys(upper), key => key.Label == "Q" && key.Action == KeyboardKeyAction.Letter);
+        Assert.Contains(AllKeys(upper), key => key.Label == "大写" && key.Action == KeyboardKeyAction.WordModeToggle);
+        // 虚拟键码不随大小写变化（上屏大小写由 shift 参数决定）。
+        var lowerQ = AllKeys(lower).First(k => k.Label == "q");
+        var upperQ = AllKeys(upper).First(k => k.Label == "Q");
+        Assert.Equal(lowerQ.VirtualKey, upperQ.VirtualKey);
+    }
+
+    [Fact]
+    public void Symbols_EnglishMode_UsesEnglishCommonSymbols()
+    {
+        var chinese = VirtualKeyboardLayouts.BuildSymbols(0, 0);
+        var english = VirtualKeyboardLayouts.BuildSymbols(0, 0, english: true);
+
+        var chineseLabels = chinese.Rows.SelectMany(r => r.Keys).Select(k => k.Label).ToArray();
+        var englishLabels = english.Rows.SelectMany(r => r.Keys).Select(k => k.Label).ToArray();
+
+        // 中文常用符号首页以全角标点开头；英文模式应为半角西文标点。
+        Assert.Contains("，", chineseLabels);
+        Assert.DoesNotContain("，", englishLabels);
+        Assert.Contains(".", englishLabels);
+        Assert.Contains(",", englishLabels);
+        Assert.Contains("?", englishLabels);
     }
 
     [Fact]

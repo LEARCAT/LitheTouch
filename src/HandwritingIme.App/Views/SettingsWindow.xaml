@@ -489,7 +489,7 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <TextBlock Text="模式切换热键" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
+                                            <TextBlock Text="模式切换" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
                                             <TextBox Grid.Column="1" x:Name="ModeHotkeyBox"
                                                      Text="{Binding ModeHotkeyText, Mode=OneWay}"
                                                      IsReadOnly="True"
@@ -511,7 +511,10 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="默认输入模式" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="默认键盘" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="程序启动后默认输入模式" Style="{StaticResource SettingHint}" />
+                                        </StackPanel>
                                         <ComboBox Grid.Column="1"
                                                   Style="{StaticResource SettingComboBox}"
                                                   ItemsSource="{Binding InputModeOptions}"
@@ -528,7 +531,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="候选字数量" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="候选字数" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
                                         <ComboBox Grid.Column="1"
                                                   Style="{StaticResource SettingComboBox}"
                                                   ItemsSource="{Binding CandidateCountOptions}"
@@ -547,7 +550,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="拼音键盘布局" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="拼音键盘" Style="{StaticResource SettingTitle}" />
                                             <TextBlock Text="26 键 / 9 键随拼音模式显示在键盘抬头行"
                                                        Style="{StaticResource SettingHint}" />
                                         </StackPanel>
@@ -618,9 +621,7 @@
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <StackPanel>
-                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="显示悬浮球（单击打开手写板，右键更多）"
-                                                  IsChecked="{Binding ShowFloatingBall}" />
-                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="锁定悬浮球位置（禁止拖动）"
+                                        <CheckBox Style="{StaticResource SettingCheckBox}" Content="锁定悬浮球位置"
                                                   IsChecked="{Binding LockFloatingBall}" Margin="0,6,0,0" />
                                         <CheckBox Style="{StaticResource SettingCheckBox}" Content="显示系统托盘图标"
                                                   IsChecked="{Binding ShowTrayIcon}" Margin="0,6,0,0" />
@@ -760,9 +761,9 @@
                         </TabItem.Header>
                         <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="0,0,4,12">
-                                <TextBlock Text="外观与模糊音" FontSize="16" FontWeight="SemiBold"
+                                <TextBlock Text="外观风格" FontSize="16" FontWeight="SemiBold"
                                            Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,2" />
-                                <TextBlock Text="主题与拼音容错" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
+                                <TextBlock Text="主题配色与拼音容错" Style="{StaticResource SettingHint}" Margin="0,0,0,10" />
 
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <Grid>
@@ -771,7 +772,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="主题" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="主题配色" Style="{StaticResource SettingTitle}" />
                                             <TextBlock Text="浅色 / 深色 / 自动；自动会按键盘风格生成匹配的整套配色" Style="{StaticResource SettingHint}" />
                                         </StackPanel>
                                         <ComboBox Grid.Column="1"
@@ -851,7 +852,10 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="默认书写模式" Style="{StaticResource SettingTitle}" VerticalAlignment="Center" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="书写模式" Style="{StaticResource SettingTitle}" />
+                                            <TextBlock Text="程序启动后默认书写模式：单字 / 连写" Style="{StaticResource SettingHint}" />
+                                        </StackPanel>
                                         <ComboBox Grid.Column="1"
                                                   Style="{StaticResource SettingComboBox}"
                                                   ItemsSource="{Binding WritingModeOptions}"
@@ -1241,16 +1245,6 @@
                                                   SelectedValue="{Binding PageKeyMode}"
                                                   Width="150" />
                                     </Grid>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingRowBorder}">
-                                    <StackPanel>
-                                        <CheckBox Style="{StaticResource SettingCheckBox}"
-                                                  Content="显示悬浮球（可拖动、吸边，单击打开手写板，右键更多）"
-                                                  IsChecked="{Binding ShowFloatingBall}" />
-                                        <TextBlock Text="关闭后开机也不再显示；可随时从托盘菜单重新打开。"
-                                                   Style="{StaticResource SettingHint}" />
-                                    </StackPanel>
                                 </Border>
 
                                 <TextBlock Text="设置备份" FontSize="16" FontWeight="SemiBold"

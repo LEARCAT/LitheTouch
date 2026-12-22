@@ -23,6 +23,9 @@ public partial class VirtualKeyboard : UserControl
     private int _symbolCategory;
     private int _symbolSubPage;
     private bool _shift;
+    /// <summary>「英文·中」键双击判定：单击延迟到计时器到期执行，期间再次点击视为双击进单词模式。</summary>
+    private DispatcherTimer? _languageDoubleClickTimer;
+    private bool _languageClickPending;
     /// <summary>
     /// 拉伸面板期间挂起键帽重建：窗口宽高由 HeightChanged 直接同步、始终跟手，
     /// 但逐帧 Clear + 重建 60 多个按钮是卡顿主因。松手后调用 <see cref="ResumeRebuild"/> 重排一次即可。
@@ -86,7 +89,9 @@ public partial class VirtualKeyboard : UserControl
             or nameof(PadViewModel.PadHeight)
             or nameof(PadViewModel.KeyboardTargetHeight)
             or nameof(PadViewModel.CandidateBarRowHeight)
-            or nameof(PadViewModel.IsEnglishWordMode))
+            or nameof(PadViewModel.IsEnglishWordMode)
+            or nameof(PadViewModel.IsEnglishUpper)
+            or nameof(PadViewModel.LanguageToggleLabel))
         {
             _symbolCategory = 0;
             _symbolSubPage = 0;
@@ -351,7 +356,9 @@ public partial class VirtualKeyboard : UserControl
             case PadKeyboardFace.Numbers:
                 return VirtualKeyboardLayouts.BuildNumbers("返回");
             case PadKeyboardFace.Symbols:
-                return VirtualKeyboardLayouts.BuildSymbols(_symbolCategory, _symbolSubPage, "返回");
+                return VirtualKeyboardLayouts.BuildSymbols(
+                    _symbolCategory, _symbolSubPage, "返回",
+                    english: _viewModel?.IsEnglishMode == true);
             case PadKeyboardFace.NineKey:
                 return VirtualKeyboardLayouts.BuildNineKey();
             case PadKeyboardFace.Strokes:
@@ -362,7 +369,8 @@ public partial class VirtualKeyboard : UserControl
                 var isEnglish = _viewModel?.IsEnglishMode == true;
                 return VirtualKeyboardLayouts.BuildLetters(
                     _shift,
-                    isEnglish ? _viewModel?.IsEnglishWordMode == true : null);
+                    isEnglish ? _viewModel?.IsEnglishWordMode == true : null,
+                    isEnglish && _viewModel?.IsEnglishUpper == true);
         }
     }
 
@@ -387,8 +395,8 @@ public partial class VirtualKeyboard : UserControl
         {
             KeyboardKeyAction.Enter => spec.EnterStyle,
             KeyboardKeyAction.Backspace => spec.AccentStyle,
-            // 「单词」模式激活时用醒目配色高亮，切回「字母」恢复普通功能键。
-            KeyboardKeyAction.WordModeToggle when _viewModel?.IsEnglishWordMode == true => spec.ActiveModifierStyle,
+            // 「单词」模式激活时，高亮底行「英文·中 → 单词模式」键（用户要求变色）。
+            KeyboardKeyAction.SwitchLanguage when _viewModel?.IsLanguageToggleActive == true => spec.ActiveModifierStyle,
             _ when isModifier => spec.ModifierStyle,
             _ => spec.KeyStyle,
         };
@@ -528,11 +536,20 @@ public partial class VirtualKeyboard : UserControl
         }
         else
         {
-            // 参考图的字母键帽是大写（与实体键盘一致：键帽印大写、输入仍按 shift 决定大小写）。
-            // 这里只改显示文本，按键语义仍走 VirtualKey + shift，拼音 / 英文输入不受影响。
-            var displayLabel = key.Action == KeyboardKeyAction.Letter
-                ? key.Label.ToUpperInvariant()
-                : key.Label;
+            // 显示文本按语义决定：
+            //  - 中/英/单词切换键：跟随 ViewModel 三态文案（中文·英 / 英文·中 / 单词模式）；
+            //  - 英文态标点键：显示半角 Ascii（, . 等），所见即所得；
+            //  - 英文字母键：键帽按「小写/大写」键状态显示（BuildLetters 已生成），不再强制大写；
+            //  - 拼音态字母键：保持键帽印大写的惯例（实际输入仍按拼音编码，与显示无关）。
+            var isEnglish = _viewModel?.IsEnglishMode == true;
+            var displayLabel = key.Action switch
+            {
+                KeyboardKeyAction.SwitchLanguage => _viewModel?.LanguageToggleLabel ?? key.Label,
+                KeyboardKeyAction.Text when isEnglish && key.Ascii is not null => key.Ascii,
+                KeyboardKeyAction.Letter when isEnglish => key.Label,
+                KeyboardKeyAction.Letter => key.Label.ToUpperInvariant(),
+                _ => key.Label,
+            };
             var label = new TextBlock
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -701,9 +718,21 @@ public partial class VirtualKeyboard : UserControl
                 return;
 
             case KeyboardKeyAction.WordModeToggle:
-                // 英文面的「字母 / 单词」开关：默认字母直上屏，切到单词后走候选词。
+                // 英文直上屏面的「小写 / 大写」开关（单词面则显示「单词」，仍走单词模式切换）。
                 // 属性变更会触发键盘重建（键帽文案 + 高亮），这里不再重复 Rebuild。
-                _viewModel?.ToggleEnglishWordMode();
+                if (_viewModel?.IsEnglishWordMode == true)
+                {
+                    _viewModel.ToggleEnglishWordMode();
+                }
+                else
+                {
+                    _viewModel?.ToggleEnglishLetterCase();
+                }
+                return;
+
+            case KeyboardKeyAction.SwitchLanguage:
+                // 三态循环：中文·英（单击进英文）/ 英文·中（单击回中文、双击进单词）/ 单词模式（单击回英文）。
+                HandleLanguageToggleClick();
                 return;
 
             case KeyboardKeyAction.PagePrevious:
@@ -727,6 +756,62 @@ public partial class VirtualKeyboard : UserControl
             Rebuild();
         }
     }
+
+    /// <summary>
+    /// 「英文·中」键的三态循环点击处理。
+    /// 中文态 / 单词态直接切换；英文态需要区分单击（回中文）与双击（进单词模式），
+    /// 故单击延迟 DoubleClickMs 执行，期间再次点击判定为双击。
+    /// </summary>
+    private void HandleLanguageToggleClick()
+    {
+        if (_viewModel is null)
+        {
+            return;
+        }
+
+        // 单词态单击 → 直接回英文（不需要双击判定）。
+        if (_viewModel.IsEnglishWordMode)
+        {
+            _viewModel.ToggleEnglishWordMode();
+            return;
+        }
+
+        // 中文态单击 → 直接进英文。
+        if (!_viewModel.IsEnglishMode)
+        {
+            _viewModel.ToggleKeyboardLanguage();
+            return;
+        }
+
+        // 英文态：双击判定。
+        if (_languageClickPending)
+        {
+            // 第二次点击：取消单击计时器，进入单词模式。
+            _languageClickPending = false;
+            _languageDoubleClickTimer?.Stop();
+            _viewModel.ToggleEnglishWordMode();
+            return;
+        }
+
+        _languageClickPending = true;
+        _languageDoubleClickTimer ??= new DispatcherTimer
+        {
+            Interval = System.TimeSpan.FromMilliseconds(DoubleClickMs),
+        };
+        _languageDoubleClickTimer.Tick += (_, _) =>
+        {
+            _languageDoubleClickTimer.Stop();
+            if (_languageClickPending)
+            {
+                _languageClickPending = false;
+                // 单击到期：英文态回中文。
+                _viewModel.ToggleKeyboardLanguage();
+            }
+        };
+        _languageDoubleClickTimer.Start();
+    }
+
+    private const int DoubleClickMs = 250;
 
     /// <summary>符号面板滚轮：一格翻一页，不切分类、不影响其它面板。</summary>
     private void OnKeyboardMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)

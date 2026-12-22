@@ -521,26 +521,6 @@
             </Setter>
         </Style>
 
-        <!-- 面板右键菜单：承载手写模式按多文复刻后从面板上移除的入口，
-             保证语音 / 识别 / 键盘 / 设置 / 隐藏等功能一个都不丢。 -->
-        <ContextMenu x:Key="PadContextMenu">
-            <MenuItem Header="手写" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Handwriting}" />
-            <MenuItem Header="拼音" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Pinyin}" />
-            <MenuItem Header="笔画" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.Stroke}" />
-            <MenuItem Header="英文" Command="{Binding SelectModeCommand}" CommandParameter="{x:Static models:InputMode.EnglishSymbol}" />
-            <MenuItem Header="数字 / 符号" Command="{Binding SelectNumbersCommand}" />
-            <Separator />
-            <MenuItem Header="语音输入" Command="{Binding ToggleSpeechCommand}" />
-            <MenuItem Header="立即识别" Command="{Binding RecognizeCommand}" />
-            <MenuItem Header="清空编码 / 笔迹" Command="{Binding ClearCodeCommand}" />
-            <MenuItem Header="显示 / 收起虚拟键盘" Command="{Binding ToggleKeyboardCommand}" />
-            <MenuItem Header="26 键 / 9 键切换" Command="{Binding TogglePinyinLayoutCommand}" />
-            <MenuItem Header="切换单字 / 连写" Command="{Binding ToggleModeCommand}" />
-            <Separator />
-            <MenuItem Header="设置…" Command="{Binding OpenSettingsCommand}" />
-            <MenuItem Header="隐藏手写板" Command="{Binding HideCommand}" />
-        </ContextMenu>
-
     </Window.Resources>
 
     <!-- 外层只负责圆角背景；内容放在内层带 Clip 的 Border 里，
@@ -553,7 +533,6 @@
             BorderBrush="{DynamicResource PanelBorder}"
             BorderThickness="1"
             CornerRadius="12"
-            ContextMenu="{StaticResource PadContextMenu}"
             MouseLeftButtonDown="OnPanelMouseDown">
 
         <Grid>

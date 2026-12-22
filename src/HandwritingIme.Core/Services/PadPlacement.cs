@@ -5,7 +5,6 @@ namespace HandwritingIme.Core.Services;
 /// <summary>面板左上角坐标（与输入同单位，通常为 DIP）。</summary>
 public readonly record struct PadLocation(double Left, double Top)
 {
-    public RectD ToRect(double width, double height) => new(Left, Top, width, height);
 }
 
 /// <summary>

@@ -217,9 +217,6 @@ public sealed class AppSettings
 
     // ---------- 悬浮球 ----------
 
-    /// <summary>是否显示悬浮球（关闭后开机也不再显示）。</summary>
-    public bool ShowFloatingBall { get; set; } = true;
-
     /// <summary>锁定悬浮球位置（禁止拖动）。</summary>
     public bool LockFloatingBall { get; set; }
 
@@ -240,8 +237,8 @@ public sealed class AppSettings
 
     // ---------- 自动弹出 ----------
 
-    /// <summary>点击可输入区域时自动弹出手写板（默认开启，与多文一致）。</summary>
-    public bool AutoPopupOnEditText { get; set; } = true;
+    /// <summary>点击可输入区域时自动弹出手写板（首次安装默认关闭，可手动开启）。</summary>
+    public bool AutoPopupOnEditText { get; set; }
 
     /// <summary>开机启动：登录后自动运行本程序（默认开启）。</summary>
     public bool AutoStart { get; set; } = true;
@@ -260,6 +257,9 @@ public sealed class AppSettings
 
     /// <summary>焦点离开文本框时自动收起手写板。</summary>
     public bool HideOnFocusLeave { get; set; }
+
+    /// <summary>闲置一段时间后自动隐藏悬浮球，检测到输入意图时自动恢复（托盘菜单开关）。</summary>
+    public bool IdleHideFloatingBall { get; set; }
 
     /// <summary>点击输入框自动弹出时，把手写板定位到点击位置附近（默认开启，与多文一致）。</summary>
     public bool ShowPadAtClickPosition { get; set; } = true;
@@ -360,7 +360,6 @@ public sealed class AppSettings
             KeyboardKeySize = keySize,
             PinyinKeyboardLayout = pinyinKeyboard,
             HookMode = hookMode,
-            ShowFloatingBall = ShowFloatingBall,
             LockFloatingBall = LockFloatingBall,
             FloatingBallOpacity = NmCompat.Clamp(
                 double.IsNaN(FloatingBallOpacity) ? 1.0 : FloatingBallOpacity, 0.2, 1.0),
@@ -376,6 +375,7 @@ public sealed class AppSettings
             AutoPopupOnCaret = AutoPopupOnCaret,
             AutoPopupOnFocus = AutoPopupOnFocus,
             HideOnFocusLeave = HideOnFocusLeave,
+            IdleHideFloatingBall = IdleHideFloatingBall,
             ShowPadAtClickPosition = ShowPadAtClickPosition,
             ShowModeBar = ShowModeBar,
             FloatingBallLeft = ClampBallCoordinate(FloatingBallLeft),
@@ -438,7 +438,4 @@ public sealed class AppSettings
         return clone;
     }
 
-    /// <summary>映射为 Core 的英文输入选项。</summary>
-    public EnglishInputOptions ToEnglishOptions()
-        => new(EnglishCompletion, EnglishSuggestionCount, EnglishAutoCorrect, EnglishSentenceCapitalization);
 }

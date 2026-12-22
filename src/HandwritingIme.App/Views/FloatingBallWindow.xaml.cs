@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using HandwritingIme.App.Interop;
 using HandwritingIme.App.Services;
 using HandwritingIme.Core.Models;
@@ -48,13 +49,24 @@ public partial class FloatingBallWindow : Window
         SourceInitialized += OnSourceInitialized;
     }
 
+    /// <summary>悬浮球单击：打开 / 隐藏手写板。</summary>
     public event EventHandler? OpenPadRequested;
-
-    public event EventHandler? SwitchModeRequested;
 
     public event EventHandler? SettingsRequested;
 
-    public event EventHandler? HideBallRequested;
+    /// <summary>右键菜单「点击弹出」：点击文本框弹出键盘开关变化。</summary>
+    public event EventHandler<bool>? AutoPopupOnEditTextChanged;
+
+    /// <summary>右键菜单「离焦关闭」：点击文本框外关闭键盘开关变化。</summary>
+    public event EventHandler<bool>? HideOnFocusLeaveChanged;
+
+    /// <summary>菜单打开时读取自动弹出开关当前状态（由 App 注入，避免悬浮球依赖设置服务）。</summary>
+    public Func<bool>? AutoPopupOnEditTextProvider { get; set; }
+
+    public Func<bool>? HideOnFocusLeaveProvider { get; set; }
+
+    /// <summary>右键菜单"退出"：完整退出程序（与托盘退出一致）。</summary>
+    public event EventHandler? ExitRequested;
 
     /// <summary>拖动结束并吸边后触发，携带最终位置。</summary>
     public event EventHandler<FloatingBallMovedEventArgs>? Moved;
@@ -268,27 +280,111 @@ public partial class FloatingBallWindow : Window
     {
         e.Handled = true;
 
-        var menu = new ContextMenu { PlacementTarget = BallRoot, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        // 每次弹出都重建菜单：把「点击弹出」「离焦关闭」两个开关的当前值即时反映到勾选项。
+        CloseMenu();
+        var menu = new ContextMenu
+        {
+            PlacementTarget = BallRoot,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+            // 必须保持 StaysOpen=true：无激活窗口下 StaysOpen=false 会在菜单项 MouseDown
+            // 阶段就关闭 Popup，导致 MenuItem.Click 永不触发（表现为"右键菜单点击无效"）。
+            // 点菜单外由全局鼠标钩子 + IsPointInMenu 精确关闭。
+            StaysOpen = true,
+        };
 
-        var openItem = new MenuItem { Header = "打开手写板(_O)" };
-        openItem.Click += (_, _) => OpenPadRequested?.Invoke(this, EventArgs.Empty);
+        menu.Items.Add(NewCheckItem("点击弹出", AutoPopupOnEditTextProvider?.Invoke() ?? false,
+            value =>
+            {
+                CloseMenu();
+                AutoPopupOnEditTextChanged?.Invoke(this, value);
+            }));
+        menu.Items.Add(NewCheckItem("离焦关闭", HideOnFocusLeaveProvider?.Invoke() ?? false,
+            value =>
+            {
+                CloseMenu();
+                HideOnFocusLeaveChanged?.Invoke(this, value);
+            }));
 
-        var modeItem = new MenuItem { Header = "切换输入模式(_M)" };
-        modeItem.Click += (_, _) => SwitchModeRequested?.Invoke(this, EventArgs.Empty);
-
-        var settingsItem = new MenuItem { Header = "设置(_S)..." };
-        settingsItem.Click += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty);
-
-        var hideItem = new MenuItem { Header = "隐藏悬浮球(_H)" };
-        hideItem.Click += (_, _) => HideBallRequested?.Invoke(this, EventArgs.Empty);
-
-        menu.Items.Add(openItem);
-        menu.Items.Add(modeItem);
-        menu.Items.Add(settingsItem);
         menu.Items.Add(new Separator());
-        menu.Items.Add(hideItem);
+        menu.Items.Add(NewMenuItem("功能设置(_S)", () =>
+        {
+            CloseMenu();
+            SettingsRequested?.Invoke(this, EventArgs.Empty);
+        }));
+        menu.Items.Add(NewMenuItem("退出程序(_X)", () =>
+        {
+            CloseMenu();
+            ExitRequested?.Invoke(this, EventArgs.Empty);
+        }));
 
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_openMenu, menu))
+            {
+                _openMenu = null;
+            }
+        };
+        _openMenu = menu;
         menu.IsOpen = true;
+    }
+
+    private ContextMenu? _openMenu;
+
+    /// <summary>关闭当前悬浮球右键菜单（点菜单外 / 重新弹出时调用）。</summary>
+    public void CloseMenu()
+    {
+        var menu = _openMenu;
+        _openMenu = null;
+        if (menu is not null && menu.IsOpen)
+        {
+            menu.IsOpen = false;
+        }
+    }
+
+    /// <summary>右键菜单是否处于打开状态，供全局鼠标钩子判断"点菜单外"。</summary>
+    public bool IsMenuOpen => _openMenu?.IsOpen == true;
+
+    /// <summary>
+    /// 点击的屏幕物理像素是否落在右键菜单内。
+    /// 悬浮球是无激活窗口，Popup 不会因失焦自动关闭，需要全局钩子据此关闭菜单。
+    /// 关键：WPF 的 ContextMenu 本身是 Popup 的 Child，不能从 ContextMenu 向下遍历找 Popup；
+    /// 必须由 ContextMenu 自身的 PresentationSource 取得承载它的 Popup 窗口句柄。
+    /// </summary>
+    public bool IsPointInMenu(int screenX, int screenY)
+    {
+        var menu = _openMenu;
+        if (menu is null || !menu.IsOpen)
+        {
+            return false;
+        }
+
+        // ContextMenu 挂在 Popup 的 HwndSource 中，GetWindowRect 与 WH_MOUSE_LL 同为物理像素。
+        var hwnd = (PresentationSource.FromVisual(menu) as HwndSource)?.Handle ?? IntPtr.Zero;
+        if (hwnd != IntPtr.Zero && NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return screenX >= rect.Left && screenX <= rect.Right &&
+                   screenY >= rect.Top && screenY <= rect.Bottom;
+        }
+
+        // 极少数情况下拿不到 HwndSource：按 DPI 把菜单 DIP 尺寸换算成物理像素兜底。
+        var bounds = menu.PointToScreen(new Point(0, 0));
+        var dip = VisualTreeHelper.GetDpi(menu).PixelsPerDip;
+        return screenX >= bounds.X && screenX <= bounds.X + (menu.ActualWidth * dip) &&
+               screenY >= bounds.Y && screenY <= bounds.Y + (menu.ActualHeight * dip);
+    }
+
+    private static MenuItem NewMenuItem(string header, Action onClick)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => onClick();
+        return item;
+    }
+
+    private static MenuItem NewCheckItem(string header, bool isChecked, Action<bool> onToggle)
+    {
+        var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = isChecked };
+        item.Click += (_, _) => onToggle(item.IsChecked);
+        return item;
     }
 
     /// <summary>把窗口坐标换算成当前显示器的工作区（DIP），再做吸边。</summary>

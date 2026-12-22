@@ -116,32 +116,39 @@ public static class VirtualKeyboardLayouts
     /// 底行：符号 · 中英 · ，· 空格 · 。· ，.!12 · 回车。
     /// <paramref name="shift"/> 只影响字母大小写显示。
     /// <paramref name="englishWordMode"/> 为 null 表示拼音面（保留「分词」）；
-    /// false 表示英文字母直上屏面（键帽「字母」）；true 表示英文单词候选面（键帽「单词」）。
+    /// false 表示英文字母直上屏面（键帽由 <paramref name="englishUpper"/> 决定「小写 / 大写」）；
+    /// true 表示英文单词候选面（键帽「单词」）。
+    /// <paramref name="englishUpper"/> 仅在英文字母直上屏面生效：true 键帽显示大写字母、键位标签「大写」，
+    /// false 显示小写字母、标签「小写」。用户要求大小写以这个键为准，忽略物理 CapsLock / Shift。
     /// </summary>
-    public static VirtualKeyboardPage BuildLetters(bool shift = false, bool? englishWordMode = null)
+    public static VirtualKeyboardPage BuildLetters(bool shift = false, bool? englishWordMode = null, bool englishUpper = false)
     {
+        // 拼音面保留「分词」；英文单词面保留「单词」（单词模式由「英文·中」双击进入）；
+        // 英文直上屏面改为「小写 / 大写」切换键（大小写以本键为准）。
         var englishModeKey = englishWordMode is null
             ? new VirtualKeyboardKey("分词", KeyboardKeyAction.Segment, Weight: FunctionKeyWeight)
-            : new VirtualKeyboardKey(
-                englishWordMode.Value ? "单词" : "字母",
-                KeyboardKeyAction.WordModeToggle,
-                Weight: FunctionKeyWeight);
+            : englishWordMode.Value
+                ? new VirtualKeyboardKey("单词", KeyboardKeyAction.WordModeToggle, Weight: FunctionKeyWeight)
+                : new VirtualKeyboardKey(englishUpper ? "大写" : "小写", KeyboardKeyAction.WordModeToggle, Weight: FunctionKeyWeight);
         // 参考图（800 DIP）实测：26 键面只有 4 行，没有数字行——数字走独立的「数字」面板。
         // 第二排 A 行右移 1/2 键宽、行尾留 1/2 键宽空档；
         // 第三排左端 1.5 键宽 Shift（参考图「分词」位）、右端 1.5 键宽退格；
         // 底行 符号 · 中·英 · ，· 空格 · 。· ，.!12 · 回车 合计 10 键宽。
+        // 英文直上屏面：键帽大小写以 englishUpper 为准（用户要求忽略物理 CapsLock / Shift）；
+        // 拼音面与英文单词面仍沿用 shift 参数（单词面键帽大小写由 Shift 临时决定即可）。
+        var letterUpper = englishWordMode == false ? englishUpper : shift;
         var rows = new List<VirtualKeyRow>
         {
-            LetterRow("qwertyuiop", shift),
+            LetterRow("qwertyuiop", letterUpper),
             Row(
                 0.5,
-                Letter('a', shift), Letter('s', shift), Letter('d', shift), Letter('f', shift),
-                Letter('g', shift), Letter('h', shift), Letter('j', shift), Letter('k', shift),
-                Letter('l', shift)),
+                Letter('a', letterUpper), Letter('s', letterUpper), Letter('d', letterUpper), Letter('f', letterUpper),
+                Letter('g', letterUpper), Letter('h', letterUpper), Letter('j', letterUpper), Letter('k', letterUpper),
+                Letter('l', letterUpper)),
             Row(
                 englishModeKey,
-                Letter('z', shift), Letter('x', shift), Letter('c', shift), Letter('v', shift),
-                Letter('b', shift), Letter('n', shift), Letter('m', shift),
+                Letter('z', letterUpper), Letter('x', letterUpper), Letter('c', letterUpper), Letter('v', letterUpper),
+                Letter('b', letterUpper), Letter('n', letterUpper), Letter('m', letterUpper),
                 new VirtualKeyboardKey("⌫", KeyboardKeyAction.Backspace, Weight: FunctionKeyWeight)),
             Row(
                 new VirtualKeyboardKey("符号", KeyboardKeyAction.SwitchLayout, nameof(VirtualKeyboardLayout.Symbols), FunctionKeyWeight),
@@ -153,7 +160,7 @@ public static class VirtualKeyboardLayouts
                 new VirtualKeyboardKey("回车", KeyboardKeyAction.Enter, Weight: FunctionKeyWeight)),
         };
 
-        return new VirtualKeyboardPage(VirtualKeyboardLayout.Letters, shift ? "英文大写" : "拼音 / 英文", rows);
+        return new VirtualKeyboardPage(VirtualKeyboardLayout.Letters, letterUpper ? "英文大写" : "拼音 / 英文", rows);
     }
 
     /// <summary>
@@ -282,13 +289,20 @@ public static class VirtualKeyboardLayouts
         int categoryIndex,
         int symbolPageIndex = 0,
         string returnLabel = "返回",
-        string returnTarget = "Letters")
+        string returnTarget = "Letters",
+        bool english = false)
     {
         var category = NmCompat.Clamp(categoryIndex, 0, SymbolPageCount - 1);
-        var pageCount = SymbolCatalog.PageCountOf(category);
+        // 英文模式的「常用符号」分类用西文半角符号表；其余分类保持原样。
+        var useEnglishCommon = english && category == 0;
+        var pageCount = useEnglishCommon
+            ? SymbolCatalog.EnglishCommonSymbols.Length
+            : SymbolCatalog.PageCountOf(category);
         var page = NmCompat.Clamp(symbolPageIndex, 0, pageCount - 1);
         // 固定 4 行 × 6 列分页：一页 24 个符号，◀▶ 一次翻一页（4 行）。
-        var symbols = SymbolCatalog.PageOf(category, page);
+        var symbols = useEnglishCommon
+            ? SymbolCatalog.EnglishCommonSymbols[page]
+            : SymbolCatalog.PageOf(category, page);
         var rows = new List<VirtualKeyRow>();
 
         // 4 行 × 6 列，空位用占位键补齐（保持列宽一致）。
@@ -305,7 +319,7 @@ public static class VirtualKeyboardLayouts
                     keys.Add(Spacer(10));
                     continue;
                 }
-                // 符号页是显式选择，中文页就输出全角、英文页就输出半角，不再二次转换。
+                // 符号页是显式选择，所见即所得：英文常用符号表里的半角符号直接原样上屏。
                 keys.Add(new VirtualKeyboardKey(symbol, KeyboardKeyAction.Text, symbol, Ascii: symbol));
             }
             rows.Add(Row(keys.ToArray()));

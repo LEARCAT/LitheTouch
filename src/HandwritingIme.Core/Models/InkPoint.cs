@@ -15,7 +15,5 @@ public readonly record struct InkPoint(float X, float Y, float Pressure = 0.5f, 
         return Math.Sqrt((dx * dx) + (dy * dy));
     }
 
-    public InkPoint WithPressure(float pressure) => this with { Pressure = pressure };
-
     public override string ToString() => $"({X:0.##},{Y:0.##})";
 }

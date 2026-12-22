@@ -110,9 +110,41 @@
                                                              To="1" Duration="0:0:0.14" />
                                         </Storyboard>
                                     </BeginStoryboard>
-                                </Trigger.ExitActions>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                        <!-- 触摸按下：触摸事件不提升为鼠标，IsPressed 不置位，
+                             由窗口触摸逻辑手动设置 IsTouchPressed 驱动同一套下沉动画。 -->
+                        <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                         To="3" Duration="0:0:0.06" />
+                                        <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                         To="0.94" Duration="0:0:0.06" />
+                                        <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                         To="0.94" Duration="0:0:0.06" />
+                                        <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                         To="0.25" Duration="0:0:0.06" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
+                                                         To="0" Duration="0:0:0.14" />
+                                        <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.14" />
+                                        <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.14" />
+                                        <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
+                                                         To="1" Duration="0:0:0.14" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

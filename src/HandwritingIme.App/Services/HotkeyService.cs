@@ -76,12 +76,6 @@ public sealed class HotkeyService : IDisposable
         return new HotkeyRegistrationResult(false, message);
     }
 
-    public void Unregister()
-    {
-        UnregisterCore();
-        _current = null;
-    }
-
     private bool TryRegisterCore(HotkeyGesture gesture)
     {
         var modifiers = (uint)gesture.Modifiers | NativeMethods.ModNoRepeat;

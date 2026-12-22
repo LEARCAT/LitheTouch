@@ -85,7 +85,6 @@ public partial class SettingsViewModel : ObservableObject
         _keyboardExpandedInEnglish = settings.KeyboardExpandedInEnglish;
         _pinyinKeyboardLayout = settings.PinyinKeyboardLayout;
         _hookMode = settings.HookMode;
-        _showFloatingBall = settings.ShowFloatingBall;
         _lockFloatingBall = settings.LockFloatingBall;
         _floatingBallOpacity = settings.FloatingBallOpacity;
         _floatingBallScale = settings.FloatingBallScale;
@@ -122,7 +121,7 @@ public partial class SettingsViewModel : ObservableObject
         nameof(PadWidth), nameof(PadHeight),
         nameof(PinyinKeyboardLayout),
         nameof(ShowModeBar), nameof(CandidateCount),
-        nameof(ShowFloatingBall), nameof(LockFloatingBall),
+        nameof(LockFloatingBall),
         nameof(FloatingBallOpacity), nameof(FloatingBallScale), nameof(FloatingBallShape), nameof(ShowTrayIcon),
     };
 
@@ -366,9 +365,6 @@ public partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private KeyboardHookMode _hookMode;
-
-    [ObservableProperty]
-    private bool _showFloatingBall;
 
     [ObservableProperty]
     private bool _lockFloatingBall;
@@ -663,7 +659,6 @@ public partial class SettingsViewModel : ObservableObject
         updated.KeyboardKeySize = KeyboardKeySize.Medium;
         updated.PinyinKeyboardLayout = PinyinKeyboardLayout;
         updated.HookMode = HookMode;
-        updated.ShowFloatingBall = ShowFloatingBall;
         updated.LockFloatingBall = LockFloatingBall;
         updated.FloatingBallOpacity = FloatingBallOpacity;
         updated.FloatingBallScale = FloatingBallScale;

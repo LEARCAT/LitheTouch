@@ -49,6 +49,8 @@ public partial class PadViewModel : ObservableObject
     private EnglishCaseState _englishCase = new();
     /// <summary>英文「单词」模式：false 为默认字母直上屏，true 为候选词模式。</summary>
     private bool _isEnglishWordMode;
+    /// <summary>英文字母直上屏的大小写：false 小写、true 大写（以键盘「小写/大写」键为准，忽略物理 CapsLock/Shift）。</summary>
+    private bool _isEnglishUpper;
     private InputMode? _pendingInputMode;
     private readonly List<RecognitionCandidate> _candidatePool = new();
     /// <summary>中文联想：当前候选池是联想结果时，记录已上屏的首字（点选时只补后续部分）。</summary>
@@ -334,7 +336,6 @@ public partial class PadViewModel : ObservableObject
     private int CandidatePanelPageCount
         => Math.Max(1, (_candidatePool.Count + CandidatePanelPageSize - 1) / CandidatePanelPageSize);
 
-    public bool CanCandidatePanelPrevious => _candidatePanelPage > 0;
 
     public bool CanCandidatePanelNext => _candidatePanelPage + 1 < CandidatePanelPageCount;
 
@@ -422,7 +423,6 @@ public partial class PadViewModel : ObservableObject
 
 
     /// <summary>手写模式没有键盘，工具栏里的键盘开关一并隐藏。</summary>
-    public bool ShowsKeyboardToggle => InputMode != InputMode.Handwriting;
 
     public bool IsSpeechActive => IsSpeechRecording || IsSpeechFinalizing;
 
@@ -437,6 +437,45 @@ public partial class PadViewModel : ObservableObject
 
     /// <summary>请求打开设置窗口（参考图工具栏左端的齿轮）。</summary>
     public event EventHandler? SettingsRequested;
+
+    /// <summary>用户正在输入（书写 / 按键）：用于闲置自动隐藏悬浮球的计时复位。</summary>
+    public event EventHandler? UserActivityRequested;
+
+    /// <summary>右键菜单「自动弹出」：点击文本框弹出手写板。</summary>
+    public bool AutoPopupOnEditText
+    {
+        get => _settingsAccessor().AutoPopupOnEditText;
+        set
+        {
+            var settings = _settingsAccessor();
+            if (settings.AutoPopupOnEditText == value)
+            {
+                return;
+            }
+
+            settings.AutoPopupOnEditText = value;
+            SettingsPersistRequested?.Invoke(this, EventArgs.Empty);
+            OnPropertyChanged(nameof(AutoPopupOnEditText));
+        }
+    }
+
+    /// <summary>右键菜单「自动弹出」：点击文本框外关闭手写板。</summary>
+    public bool HideOnFocusLeave
+    {
+        get => _settingsAccessor().HideOnFocusLeave;
+        set
+        {
+            var settings = _settingsAccessor();
+            if (settings.HideOnFocusLeave == value)
+            {
+                return;
+            }
+
+            settings.HideOnFocusLeave = value;
+            SettingsPersistRequested?.Invoke(this, EventArgs.Empty);
+            OnPropertyChanged(nameof(HideOnFocusLeave));
+        }
+    }
 
     public IReadOnlyList<string> ChineseSymbols => PunctuationService.ChineseSymbols;
 
@@ -470,6 +509,31 @@ public partial class PadViewModel : ObservableObject
         private set => SetProperty(ref _isEnglishWordMode, value);
     }
 
+    /// <summary>
+    /// 英文字母直上屏的大小写：false 小写、true 大写。
+    /// 用户要求以键盘「小写 / 大写」键为准，忽略物理 CapsLock / Shift；
+    /// 键帽显示与实际上屏都跟随这个状态。
+    /// </summary>
+    public bool IsEnglishUpper
+    {
+        get => _isEnglishUpper;
+        private set => SetProperty(ref _isEnglishUpper, value);
+    }
+
+    /// <summary>键盘上的「小写 / 大写」开关：只切换字母直上屏的大小写，不影响单词模式的候选。</summary>
+    public void ToggleEnglishLetterCase()
+    {
+        if (!IsEnglishMode)
+        {
+            return;
+        }
+
+        IsEnglishUpper = !IsEnglishUpper;
+        OnPropertyChanged(nameof(LanguageToggleLabel));
+        OnPropertyChanged(nameof(CodePlaceholder));
+        StatusText = IsEnglishUpper ? "英文大写：字母直接上屏" : "英文小写：字母直接上屏";
+    }
+
     /// <summary>键盘上的「字母 / 单词」开关：切换时丢弃当前预览缓冲，不影响已上屏内容。</summary>
     public void ToggleEnglishWordMode()
     {
@@ -480,9 +544,12 @@ public partial class PadViewModel : ObservableObject
 
         IsEnglishWordMode = !IsEnglishWordMode;
         ClearCodeInternal();
+        OnPropertyChanged(nameof(LanguageToggleLabel));
+        OnPropertyChanged(nameof(IsLanguageToggleActive));
+        OnPropertyChanged(nameof(CodePlaceholder));
         StatusText = IsEnglishWordMode
             ? "单词模式：输入字母后点候选词上屏"
-            : "字母模式：字母直接上屏";
+            : (IsEnglishUpper ? "英文大写：字母直接上屏" : "英文小写：字母直接上屏");
     }
 
     /// <summary>
@@ -503,6 +570,18 @@ public partial class PadViewModel : ObservableObject
 
     /// <summary>第一页签文案：英文态显示「英文」，其余显示「拼音」。</summary>
     public string FirstModeTabLabel => IsEnglishMode ? "英文" : "拼音";
+
+    /// <summary>
+    /// 键盘底行「中 / 英 / 单词」切换键的显示文案，三态循环：
+    /// 中文态「中文·英」（单击进英文）→ 英文态「英文·中」（单击回中文、双击进单词）
+    /// → 单词态「单词模式」（单击回英文）。
+    /// </summary>
+    public string LanguageToggleLabel => IsEnglishMode
+        ? (IsEnglishWordMode ? "单词模式" : "英文·中")
+        : "中文·英";
+
+    /// <summary>语言切换键是否处于单词模式激活态（决定键帽高亮配色）。</summary>
+    public bool IsLanguageToggleActive => IsEnglishMode && IsEnglishWordMode;
 
     public bool IsCodeMode => IsPinyinMode || IsStrokeMode;
 
@@ -538,7 +617,7 @@ public partial class PadViewModel : ObservableObject
                 : "输入拼音：nihao / nh / nih",
             InputMode.EnglishSymbol => IsEnglishWordMode
                 ? "单词模式：hel → hello；点候选上屏"
-                : "字母模式：字母直接上屏，点「单词」切换",
+                : (IsEnglishUpper ? "英文大写：字母直接上屏，点「英文·中」双击进单词" : "英文小写：字母直接上屏，点「英文·中」双击进单词"),
             _ => "输入五笔画：1横 2竖 3撇 4点 5折，* 通配",
         },
     };
@@ -567,13 +646,14 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsCodeInput));
         OnPropertyChanged(nameof(InputModeLabel));
         OnPropertyChanged(nameof(CodePlaceholder));
-        OnPropertyChanged(nameof(ShowsKeyboardToggle));
         OnPropertyChanged(nameof(ShowsModeBar));
         OnPropertyChanged(nameof(ShowsToolbar));
         OnPropertyChanged(nameof(IsNumbersTabActive));
         OnPropertyChanged(nameof(IsPinyinTabActive));
         OnPropertyChanged(nameof(IsFirstModeTabActive));
         OnPropertyChanged(nameof(FirstModeTabLabel));
+        OnPropertyChanged(nameof(LanguageToggleLabel));
+        OnPropertyChanged(nameof(IsLanguageToggleActive));
 
         // 每个模式有各自的键盘面与展开状态，切换时恢复（不再“一种布局打天下”）。
         KeyboardFace = FaceForMode(value);
@@ -673,7 +753,6 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowsCanvas));
         OnPropertyChanged(nameof(ShowsCodeInput));
         OnPropertyChanged(nameof(ShowsKeyboard));
-        OnPropertyChanged(nameof(ShowsKeyboardToggle));
         OnPropertyChanged(nameof(KeyboardPanelHeight));
         OnPropertyChanged(nameof(KeyboardButtonLabel));
         OnPropertyChanged(nameof(CodePlaceholder));
@@ -1287,6 +1366,7 @@ public partial class PadViewModel : ObservableObject
 
     public void AddStroke(InkStroke stroke)
     {
+        UserActivityRequested?.Invoke(this, EventArgs.Empty);
         if (stroke.IsEmpty || InputMode != InputMode.Handwriting)
         {
             return;
@@ -1412,6 +1492,7 @@ public partial class PadViewModel : ObservableObject
     /// </summary>
     public bool HandleKeyboardKey(VirtualKeyboardKey key, bool shift = false)
     {
+        UserActivityRequested?.Invoke(this, EventArgs.Empty);
         if (key is null)
         {
             return false;
@@ -1420,7 +1501,10 @@ public partial class PadViewModel : ObservableObject
         switch (key.Action)
         {
             case KeyboardKeyAction.Letter:
-                return HandleKey(key.VirtualKey, control: false, shift);
+                // 英文直上屏模式：大小写以键盘「小写 / 大写」键为准（用户要求忽略物理 CapsLock / Shift）。
+                // 仅虚拟键盘这条路径改写 shift；物理键盘（App.OnKeyboardHookKey → HandleKey）不受影响。
+                var letterShift = IsEnglishMode && !IsEnglishWordMode ? IsEnglishUpper : shift;
+                return HandleKey(key.VirtualKey, control: false, letterShift);
 
             case KeyboardKeyAction.Digit:
                 if (KeyboardFace == PadKeyboardFace.Numbers)
@@ -1698,9 +1782,6 @@ public partial class PadViewModel : ObservableObject
             : "已切换到 26 键全拼";
     }
 
-    /// <summary>窗口右下角拖拽改宽：夹在 480..980，键宽 / 键高随之自适应。</summary>
-    public void ResizePanelWidth(double width) => ResizePanel(width, PadHeight);
-
     /// <summary>
     /// 右下角拖拽同时改版面宽高：宽度决定键盘键宽 / 键高（自动匹配面板），
     /// 高度决定手写画布大小；两者都写回设置，改写后布局与窗口高度立即刷新。
@@ -1755,41 +1836,6 @@ public partial class PadViewModel : ObservableObject
 
     /// <summary>拖动结束时把当前面板尺寸落盘一次（避免拖动中每帧写磁盘）。</summary>
     public void PersistPanelSize() => SettingsPersistRequested?.Invoke(this, EventArgs.Empty);
-
-    /// <summary>展开 / 折叠虚拟键盘，并按模式记住偏好（手写模式没有键盘）。</summary>
-    [RelayCommand]
-    private void ToggleKeyboard()
-    {
-        if (!ShowsKeyboardToggle)
-        {
-            return;
-        }
-
-        IsKeyboardVisible = !IsKeyboardVisible;
-
-        var settings = _settingsAccessor();
-        switch (InputMode)
-        {
-            case InputMode.Pinyin:
-                settings.KeyboardExpandedInPinyin = IsKeyboardVisible;
-                break;
-            case InputMode.Stroke:
-                settings.KeyboardExpandedInStroke = IsKeyboardVisible;
-                break;
-            case InputMode.EnglishSymbol:
-                settings.KeyboardExpandedInEnglish = IsKeyboardVisible;
-                break;
-        }
-
-        SettingsPersistRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>键盘抬头行的 26 键 ⇄ 9 键切换（拼音模式下显示）。</summary>
-    [RelayCommand]
-    private void TogglePinyinLayout()
-        => SetPinyinKeyboardLayout(UsesT9Layout
-            ? PinyinKeyboardLayoutMode.Qwerty26
-            : PinyinKeyboardLayoutMode.T9Nine);
 
     /// <summary>打开设置窗口（齿轮按钮，具体窗口由 App 打开，ViewModel 不引用 View）。</summary>
     [RelayCommand]
@@ -2691,7 +2737,6 @@ public partial class PadViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(CandidatePanelCandidates));
-        OnPropertyChanged(nameof(CanCandidatePanelPrevious));
         OnPropertyChanged(nameof(CanCandidatePanelNext));
         OnPropertyChanged(nameof(CandidatePanelPageIndicator));
     }
@@ -2937,18 +2982,6 @@ public partial class PadViewModel : ObservableObject
     private void CloseCandidatePanel() => IsCandidatePanelOpen = false;
 
     [RelayCommand]
-    private void PreviousCandidatePanelPage()
-    {
-        if (!CanCandidatePanelPrevious)
-        {
-            return;
-        }
-
-        _candidatePanelPage--;
-        RefreshCandidatePanel();
-    }
-
-    [RelayCommand]
     private void NextCandidatePanelPage()
     {
         if (!CanCandidatePanelNext)
@@ -2992,9 +3025,6 @@ public partial class PadViewModel : ObservableObject
 
     [RelayCommand]
     private void Hide() => HideRequested?.Invoke(this, EventArgs.Empty);
-
-    [RelayCommand]
-    private Task Recognize() => RecognizeCoreAsync();
 
     /// <summary>工具栏麦克风按钮：开始录音 / 结束并识别。</summary>
     [RelayCommand]
@@ -3091,19 +3121,6 @@ public partial class PadViewModel : ObservableObject
         {
             ClearSpeechReviewState();
         }
-    }
-
-    [RelayCommand]
-    private Task CommitFirst()
-    {
-        var text = Candidates.FirstOrDefault()?.Text;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            StatusText = "没有可上屏的候选字";
-            return Task.CompletedTask;
-        }
-
-        return CommitTextAsync(text);
     }
 
     private async Task CommitEnglishCandidateAsync(RecognitionCandidate? candidate, bool appendSpace)
