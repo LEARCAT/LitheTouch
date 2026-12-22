@@ -114,7 +114,6 @@ public class AppSettingsKeyboardAndBallTests
         Assert.Equal(KeyboardKeySize.Medium, settings.KeyboardKeySize);
         Assert.Equal(PinyinKeyboardLayoutMode.Qwerty26, settings.PinyinKeyboardLayout);
         Assert.Equal(KeyboardHookMode.Minimal, settings.HookMode);
-        Assert.True(settings.ShowFloatingBall);
         Assert.Null(settings.FloatingBallLeft);
         Assert.False(settings.LogRecognitionTiming);
     }

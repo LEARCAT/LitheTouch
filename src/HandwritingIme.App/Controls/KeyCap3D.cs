@@ -37,6 +37,19 @@ namespace HandwritingIme.App.Controls
 
         public static Brush GetTintBrush(DependencyObject obj) => (Brush)obj.GetValue(TintBrushProperty);
         public static void SetTintBrush(DependencyObject obj, Brush value) => obj.SetValue(TintBrushProperty, value);
+
+        /// <summary>
+        /// 触摸按下态：触摸事件被窗口 PreviewTouchUp 拦截后不会提升为鼠标事件，
+        /// Button.IsPressed 因此不置位、基于 IsPressed 的按压动画在触摸屏不生效。
+        /// 由窗口触摸逻辑在按下 / 抬起时手动设置本属性，驱动键帽下沉动画。
+        /// </summary>
+        public static readonly DependencyProperty IsTouchPressedProperty =
+            DependencyProperty.RegisterAttached(
+                "IsTouchPressed", typeof(bool), typeof(KeyCapAssist),
+                new PropertyMetadata(false));
+
+        public static bool GetIsTouchPressed(DependencyObject obj) => (bool)obj.GetValue(IsTouchPressedProperty);
+        public static void SetIsTouchPressed(DependencyObject obj, bool value) => obj.SetValue(IsTouchPressedProperty, value);
     }
 
     /// <summary>
@@ -103,6 +116,22 @@ namespace HandwritingIme.App.Controls
             set => SetValue(EnabledProperty, value);
         }
 
+        // 几何缓存：键帽按压动画 / 主题变色会频繁触发 OnRender，
+        // 尺寸未变时复用已冻结的 StreamGeometry，避免每次渲染分配 4 个几何对象。
+        private double _cachedWidth = -1;
+        private double _cachedHeight = -1;
+        private double _cachedInsetX = -1;
+        private double _cachedInsetTop = -1;
+        private double _cachedInsetBottom = -1;
+        private double _cachedRadius = -1;
+        private StreamGeometry? _clipGeometry;
+        private StreamGeometry? _leftGeometry;
+        private StreamGeometry? _rightGeometry;
+        private StreamGeometry? _bottomGeometry;
+        private Brush? _cachedStrokeBrush;
+        private double _cachedStrokeThickness = -1;
+        private Pen? _cachedPen;
+
         protected override void OnRender(DrawingContext dc)
         {
             if (!Enabled || SideBrush == null) return;
@@ -115,17 +144,49 @@ namespace HandwritingIme.App.Controls
             double insetBottom = FaceInset.Bottom;
             double r = Math.Min(CornerRadius.TopLeft, Math.Min(w, h) / 2.0);
 
+            if (w != _cachedWidth || h != _cachedHeight ||
+                insetX != _cachedInsetX || insetTop != _cachedInsetTop ||
+                insetBottom != _cachedInsetBottom || r != _cachedRadius)
+            {
+                RebuildGeometry(w, h, insetX, insetTop, insetBottom, r);
+            }
+
+            if (!ReferenceEquals(StrokeBrush, _cachedStrokeBrush) ||
+                StrokeThickness != _cachedStrokeThickness)
+            {
+                _cachedStrokeBrush = StrokeBrush;
+                _cachedStrokeThickness = StrokeThickness;
+                _cachedPen = StrokeThickness > 0 && StrokeBrush != null
+                    ? new Pen(StrokeBrush, StrokeThickness) { LineJoin = PenLineJoin.Round }
+                    : null;
+                _cachedPen?.Freeze();
+            }
+
+            // 用一个带圆角的宿主几何做 Clip，保证梯形侧壁外缘跟随圆角
+            dc.PushClip(_clipGeometry!);
+            dc.DrawGeometry(SideBrush, null, _leftGeometry);
+            dc.DrawGeometry(SideDarkBrush ?? SideBrush, null, _rightGeometry);
+            dc.DrawGeometry(SideDarkBrush ?? SideBrush, null, _bottomGeometry);
+
+            // 外轮廓描边
+            if (_cachedPen != null)
+            {
+                dc.DrawGeometry(null, _cachedPen, _clipGeometry);
+            }
+        }
+
+        private void RebuildGeometry(double w, double h, double insetX, double insetTop, double insetBottom, double r)
+        {
+            _cachedWidth = w;
+            _cachedHeight = h;
+            _cachedInsetX = insetX;
+            _cachedInsetTop = insetTop;
+            _cachedInsetBottom = insetBottom;
+            _cachedRadius = r;
+
             // 外轮廓（底座底面）与顶面矩形
             var outer = new Rect(0, 0, w, h);
             var top = new Rect(insetX, insetTop, w - 2 * insetX, h - insetTop - insetBottom);
-
-            var pen = StrokeThickness > 0 && StrokeBrush != null
-                ? new Pen(StrokeBrush, StrokeThickness) { LineJoin = PenLineJoin.Round }
-                : null;
-
-            // 用一个带圆角的宿主几何做 Clip，保证梯形侧壁外缘跟随圆角
-            var clip = RoundedRect(outer, r);
-            dc.PushClip(clip);
 
             // 左侧面：外左下 → 顶左下 → 顶左上 → 外左上（梯形）
             var left = new StreamGeometry();
@@ -136,7 +197,7 @@ namespace HandwritingIme.App.Controls
                 lc.LineTo(new Point(top.Left, top.Top), true, true);
                 lc.LineTo(new Point(0, 0), true, true);
             }
-            dc.DrawGeometry(SideBrush, null, left);
+            left.Freeze();
 
             // 右侧面：外右下 → 外右上 → 顶右上 → 顶右下（梯形，用深色）
             var right = new StreamGeometry();
@@ -147,7 +208,7 @@ namespace HandwritingIme.App.Controls
                 rc.LineTo(new Point(top.Right, top.Top), true, true);
                 rc.LineTo(new Point(top.Right, top.Bottom), true, true);
             }
-            dc.DrawGeometry(SideDarkBrush ?? SideBrush, null, right);
+            right.Freeze();
 
             // 底部立面：顶左下 → 顶右下 → 外右下 → 外左下（梯形）
             var bottom = new StreamGeometry();
@@ -158,12 +219,15 @@ namespace HandwritingIme.App.Controls
                 bc.LineTo(new Point(w, h), true, true);
                 bc.LineTo(new Point(0, h), true, true);
             }
-            dc.DrawGeometry(SideDarkBrush ?? SideBrush, null, bottom);
+            bottom.Freeze();
 
+            var clip = RoundedRect(outer, r);
+            clip.Freeze();
 
-            // 外轮廓描边
-            if (pen != null)
-                dc.DrawGeometry(null, pen, clip);
+            _leftGeometry = left;
+            _rightGeometry = right;
+            _bottomGeometry = bottom;
+            _clipGeometry = clip;
         }
 
         private static StreamGeometry RoundedRect(Rect rect, double radius)

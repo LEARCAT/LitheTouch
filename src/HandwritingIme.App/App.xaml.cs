@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -54,6 +54,10 @@ public partial class App : Application
     private UserEnglishDictionary? _englishDictionary;
     private ILicenseService _licenseService = null!;
     private DispatcherTimer? _focusWatcher;
+    // 闲时隐藏悬浮球：托盘菜单开关控制，计时到点只隐藏球，不改用户的显示设置。
+    private DispatcherTimer? _ballIdleTimer;
+    private bool _ballHiddenByIdle;
+    private const int BallIdleHideSeconds = 60;
     private IntPtr _lastAutoPopupHandle;
     // 「焦点离开文本框自动收起」只在确实见过输入焦点进入文本框后才触发，
     // 避免手写板由悬浮球 / 热键打开时被随便点一下别处就立刻关掉。
@@ -184,7 +188,13 @@ public partial class App : Application
         }
         _padViewModel.HideRequested += (_, _) => HidePad();
         _padViewModel.SettingsRequested += (_, _) => OpenSettings();
-        _padViewModel.SettingsPersistRequested += (_, _) => _settingsService.Save(_settings);
+        _padViewModel.UserActivityRequested += (_, _) => NotifyBallActivity();
+        _padViewModel.SettingsPersistRequested += (_, _) =>
+        {
+            _settingsService.Save(_settings);
+            // 右键菜单改「自动弹出 / 点击外部收起」后立即生效，不必重开设置。
+            UpdateFocusWatcher();
+        };
         _padViewModel.DiagnosticLog = ErrorLog.AppendLine;
 
         if (!TryStartupStep("创建手写板窗口", CreatePadWindow))
@@ -207,6 +217,7 @@ public partial class App : Application
 
         CreateHotkeys();
         UpdateFocusWatcher();
+        ConfigureBallIdleTimer();
 
         FlushStartupWarnings();
 
@@ -256,8 +267,9 @@ public partial class App : Application
                 }
 
                 tray.SetTrayVisible(_settings.ShowTrayIcon);
+                tray.SetIdleHideEnabled(_settings.IdleHideFloatingBall);
                 tray.TogglePadRequested += (_, _) => TogglePad(captureTarget: false);
-                tray.ToggleBallRequested += (_, _) => ToggleFloatingBall();
+                tray.IdleHideToggleRequested += (_, _) => ToggleIdleHideFromTray();
                 tray.SettingsRequested += (_, _) => OpenSettings();
                 tray.UpdateRequested += (_, _) => _ = UpdateFromMenuAsync();
                 tray.ExitRequested += (_, _) => ExitApplication();
@@ -414,6 +426,7 @@ public partial class App : Application
         {
             _commitService?.StopTracking();
             _focusWatcher?.Stop();
+            _ballIdleTimer?.Stop();
             _speechController?.Dispose();
             _keyboardHook?.Dispose();
             _mouseClickHook?.Dispose();
@@ -450,6 +463,8 @@ public partial class App : Application
     /// </summary>
     private void ShowPad(bool captureTarget, bool? positionNearCursor = null)
     {
+        // 任何弹出入口（点击文本框 / 热键 / 悬浮球 / 托盘）都算一次输入活动。
+        NotifyBallActivity();
         if (_pad is null)
         {
             return;
@@ -469,7 +484,6 @@ public partial class App : Application
             _pad.ShowPad(nearCursor);
 
             _padVisible = true;
-            _tray?.SetPadVisible(true);
             UpdateKeyboardHook();
         }
         catch (Exception ex)
@@ -519,7 +533,6 @@ public partial class App : Application
         {
             _pad?.HidePad();
             _padVisible = false;
-            _tray?.SetPadVisible(false);
             _keyboardHook?.Stop();
         }
         catch (Exception ex)
@@ -575,6 +588,13 @@ public partial class App : Application
     /// </summary>
     private void OnMouseLeftButtonDown(object? sender, MouseClickEventArgs e)
     {
+        // 悬浮球右键菜单：点菜单任意位置之外就关闭（无激活窗口不会因失焦自动关）。
+        // 必须放在所有提前 return 之前，否则关闭自动弹出时菜单会关不掉。
+        if (_ball is { IsMenuOpen: true } && !_ball.IsPointInMenu(e.X, e.Y))
+        {
+            _ball.CloseMenu();
+        }
+
         if (!_settings.AutoPopupOnEditText || _padVisible)
         {
             return;
@@ -687,10 +707,13 @@ public partial class App : Application
     private void OnFocusWatcherTick(object? sender, EventArgs e)
     {
         AutomationElement? focused;
+        AutomationElement.AutomationElementInformation focusedInfo;
         try
         {
             focused = AutomationElement.FocusedElement;
-            if (focused is null || focused.Current.ProcessId == NmCompat.ProcessId)
+            // Current 每次访问都是一次 COM 跨进程调用，取一次复用给后续字段。
+            focusedInfo = focused?.Current ?? default;
+            if (focused is null || focusedInfo.ProcessId == NmCompat.ProcessId)
             {
                 return; // 自己的设置输入框 / 面板不触发自动弹出。
             }
@@ -704,7 +727,7 @@ public partial class App : Application
         var handle = IntPtr.Zero;
         try
         {
-            handle = new IntPtr(focused.Current.NativeWindowHandle);
+            handle = new IntPtr(focusedInfo.NativeWindowHandle);
         }
         catch (Exception)
         {
@@ -805,6 +828,11 @@ public partial class App : Application
     /// <summary>被拦截按键的业务处理：已在 UI 线程，可以安全访问 ViewModel。</summary>
     private void OnKeyboardHookKey(object? sender, KeyboardHookEventArgs e)
     {
+        if (e.IsKeyDown)
+        {
+            NotifyBallActivity();
+        }
+
         if (!e.IsKeyDown || !_padVisible)
         {
             return;
@@ -817,27 +845,44 @@ public partial class App : Application
     {
         var ball = new FloatingBallWindow();
         ball.OpenPadRequested += (_, _) => TogglePad(captureTarget: true);
-        ball.SwitchModeRequested += (_, _) =>
-        {
-            if (!_padVisible)
-            {
-                ShowPad(captureTarget: true);
-            }
-
-            _padViewModel.CycleInputMode();
-        };
         ball.SettingsRequested += (_, _) => OpenSettings();
-        ball.HideBallRequested += (_, _) => SetBallVisible(false, persist: true);
+        ball.ExitRequested += (_, _) => ExitApplication();
+        ball.AutoPopupOnEditTextChanged += (_, enabled) => SetAutoPopupOnEditText(enabled);
+        ball.HideOnFocusLeaveChanged += (_, enabled) => SetHideOnFocusLeave(enabled);
+        ball.AutoPopupOnEditTextProvider = () => _settings.AutoPopupOnEditText;
+        ball.HideOnFocusLeaveProvider = () => _settings.HideOnFocusLeave;
         ball.Moved += OnBallMoved;
         ball.SetIconTone(_settings.IconTone);
         ball.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale, _settings.FloatingBallShape);
         _ball = ball;
 
-        _tray?.SetBallVisible(_settings.ShowFloatingBall);
-        if (_settings.ShowFloatingBall)
+        // 悬浮球常驻显示；不再提供"隐藏悬浮球"开关，临时隐藏交给托盘「闲时隐藏」。
+        ShowFloatingBall();
+    }
+
+    private void SetAutoPopupOnEditText(bool enabled)
+    {
+        if (_settings.AutoPopupOnEditText == enabled)
         {
-            ShowFloatingBall();
+            return;
         }
+
+        _settings.AutoPopupOnEditText = enabled;
+        _settingsService.Save(_settings);
+        UpdateKeyboardHook();
+        UpdateFocusWatcher();
+    }
+
+    private void SetHideOnFocusLeave(bool enabled)
+    {
+        if (_settings.HideOnFocusLeave == enabled)
+        {
+            return;
+        }
+
+        _settings.HideOnFocusLeave = enabled;
+        _settingsService.Save(_settings);
+        UpdateFocusWatcher();
     }
 
     private void ShowFloatingBall()
@@ -894,34 +939,101 @@ public partial class App : Application
             new RectD(workArea.X, workArea.Y, workArea.Width, workArea.Height));
     }
 
-    private void SetBallVisible(bool visible, bool persist)
+    /// <summary>
+    /// 悬浮球常驻显示：设置变更 / 闲置隐藏恢复时调用。
+    /// 不再提供手动隐藏开关，临时隐藏只由托盘「闲时隐藏」按计时处理。
+    /// </summary>
+    private void EnsureBallVisible()
     {
-        if (persist)
-        {
-            _settings.ShowFloatingBall = visible;
-            _settingsService.Save(_settings);
-        }
-
-        _tray?.SetBallVisible(visible);
-
-        if (visible)
-        {
-            ShowFloatingBall();
-        }
-        else
-        {
-            try
-            {
-                _ball?.Hide();
-            }
-            catch (Exception ex)
-            {
-                CrashHandler.Report("隐藏悬浮球失败", ex, showWindow: false);
-            }
-        }
+        _ballHiddenByIdle = false;
+        ShowFloatingBall();
     }
 
-    private void ToggleFloatingBall() => SetBallVisible(!_settings.ShowFloatingBall, persist: true);
+    /// <summary>托盘「闲时隐藏」：勾选后计时隐藏悬浮球，输入意图会让它自动回来。</summary>
+    private void ToggleIdleHideFromTray()
+    {
+        _settings.IdleHideFloatingBall = !_settings.IdleHideFloatingBall;
+        _settingsService.Save(_settings);
+        _tray?.SetIdleHideEnabled(_settings.IdleHideFloatingBall);
+        ConfigureBallIdleTimer();
+        if (_settings.IdleHideFloatingBall)
+        {
+            NotifyBallActivity();
+        }
+
+        _tray?.ShowStatus(_settings.IdleHideFloatingBall
+            ? $"闲时隐藏：已开启，闲置 {BallIdleHideSeconds} 秒后自动隐藏悬浮球"
+            : "闲时隐藏：已关闭");
+    }
+
+    /// <summary>按设置启停闲置计时；关闭时立刻把因闲置隐藏的球恢复。</summary>
+    private void ConfigureBallIdleTimer()
+    {
+        if (!_settings.IdleHideFloatingBall)
+        {
+            _ballIdleTimer?.Stop();
+            RestoreBallHiddenByIdle();
+            return;
+        }
+
+        _ballIdleTimer ??= new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(BallIdleHideSeconds),
+        };
+        _ballIdleTimer.Tick -= OnBallIdleTimerTick;
+        _ballIdleTimer.Tick += OnBallIdleTimerTick;
+        _ballIdleTimer.Stop();
+        _ballIdleTimer.Start();
+    }
+
+    /// <summary>收到输入活动：复位计时；若球已被闲置隐藏则先恢复显示。</summary>
+    private void NotifyBallActivity()
+    {
+        if (!_settings.IdleHideFloatingBall)
+        {
+            return;
+        }
+
+        RestoreBallHiddenByIdle();
+        _ballIdleTimer?.Stop();
+        _ballIdleTimer?.Start();
+    }
+
+    private void RestoreBallHiddenByIdle()
+    {
+        if (!_ballHiddenByIdle)
+        {
+            return;
+        }
+
+        EnsureBallVisible();
+    }
+
+    private void OnBallIdleTimerTick(object? sender, EventArgs e)
+    {
+        if (!_settings.IdleHideFloatingBall || _ballHiddenByIdle)
+        {
+            return;
+        }
+
+        // 手写板或设置窗口可见时视为正在使用，不隐藏；顺手把计时复位。
+        if (_padVisible || _settingsWindow?.IsVisible == true)
+        {
+            NotifyBallActivity();
+            return;
+        }
+
+        _ballHiddenByIdle = true;
+        try
+        {
+            _ball?.Hide();
+        }
+        catch (Exception ex)
+        {
+            _ballHiddenByIdle = false;
+            CrashHandler.Report("闲时隐藏悬浮球失败", ex, showWindow: false);
+        }
+    }
 
     private void OnBallMoved(object? sender, FloatingBallMovedEventArgs e)
     {
@@ -1161,7 +1273,7 @@ public partial class App : Application
         _settings.PinyinKeyboardLayout = next.PinyinKeyboardLayout;
         _settings.ShowModeBar = next.ShowModeBar;
         _settings.CandidateCount = next.CandidateCount;
-        _settings.ShowFloatingBall = next.ShowFloatingBall;
+        _settings.IdleHideFloatingBall = next.IdleHideFloatingBall;
         _settings.LockFloatingBall = next.LockFloatingBall;
         _settings.FloatingBallOpacity = next.FloatingBallOpacity;
         _settings.FloatingBallScale = next.FloatingBallScale;
@@ -1178,7 +1290,6 @@ public partial class App : Application
         _ball?.SetIconTone(_settings.IconTone);
         _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale, _settings.FloatingBallShape);
         _tray?.SetIconTone(_settings.IconTone);
-        SetBallVisible(_settings.ShowFloatingBall, persist: false);
     }
 
     private void ApplySettings(AppSettings settings)
@@ -1218,7 +1329,8 @@ public partial class App : Application
         _tray?.SetTrayVisible(_settings.ShowTrayIcon);
         UpdateKeyboardHook();
         UpdateFocusWatcher();
-        SetBallVisible(_settings.ShowFloatingBall, persist: false);
+        _tray?.SetIdleHideEnabled(_settings.IdleHideFloatingBall);
+        ConfigureBallIdleTimer();
 
         if (!string.Equals(previousHotkey, _settings.Hotkey, StringComparison.OrdinalIgnoreCase))
         {

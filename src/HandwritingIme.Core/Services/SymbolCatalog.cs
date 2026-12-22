@@ -186,6 +186,21 @@ public static class SymbolCatalog
         },
     };
 
+    /// <summary>
+    /// 英文模式「常用符号」分类的符号表（半角 / 西文标点为主）。
+    /// 英文模式下点「符号」进入"常用符号"分类时显示这套，而不是中文全角标点。
+    /// 每页 24 个（4 行 × 6 列），不足处为空字符串。
+    /// </summary>
+    public static readonly string[][] EnglishCommonSymbols =
+    {
+        // 第 1 页：高频西文标点与运算符号
+        new[] { ".", ",", "?", "!", ";", ":", "'", "\"", "(", ")", "[", "]", "{", "}", "<", ">", "/", "\\", "|", "@", "#", "$", "%", "&" },
+        // 第 2 页：运算 / 货币 / 常见排版符号
+        new[] { "+", "-", "*", "=", "_", "~", "^", "`", "°", "±", "×", "÷", "€", "£", "¥", "¢", "©", "®", "™", "§", "¶", "†", "‡", "•" },
+        // 第 3 页：箭头 / 省略 / 引号等
+        new[] { "...", "→", "←", "↑", "↓", "↔", "⇒", "⇔", "‘", "’", "“", "”", "«", "»", "‹", "›", "—", "–", "·", "™", "℗", "№", "‰", "‱" },
+    };
+
     /// <summary>某个分类的组内页数。</summary>
     public static int PageCountOf(int category)
     {
@@ -201,24 +216,4 @@ public static class SymbolCatalog
         return pages[NmCompat.Clamp(page, 0, pages.Length - 1)];
     }
 
-    /// <summary>
-    /// 某个分类的全部符号（跨原分页扁平化、去掉空位），供符号键盘做连续滚动列表：
-    /// 触摸上下滑动可在任意一行停住，而不是 24 个一页地翻。
-    /// </summary>
-    public static IReadOnlyList<string> AllSymbolsOf(int category)
-    {
-        var index = NmCompat.Clamp(category, 0, Titles.Length - 1);
-        var all = new List<string>();
-        foreach (var page in Pages[index])
-        {
-            foreach (var symbol in page)
-            {
-                if (!string.IsNullOrEmpty(symbol))
-                {
-                    all.Add(symbol);
-                }
-            }
-        }
-        return all;
-    }
 }

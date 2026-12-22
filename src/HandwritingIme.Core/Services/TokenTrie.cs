@@ -113,8 +113,6 @@ internal sealed class TokenTrie
 
     public int KeyOf(int node) => _nodes[node].Key;
 
-    public int MaxFrequencyOf(int node) => _nodes[node].MaxFrequency;
-
     /// <summary>
     /// 从 node 开始做最佳优先遍历，最多收集 limit 个词条。
     /// visitor 的第二个参数表示该词条是否直接挂在起始节点上（用于“完全匹配”加分）。
@@ -156,18 +154,6 @@ internal sealed class TokenTrie
                 emitted++;
             }
         }
-    }
-
-    /// <summary>起始节点的直接词条（不展开子树）。</summary>
-    public IReadOnlyList<int> DirectWords(int node)
-    {
-        var result = new List<int>();
-        for (var entry = _nodes[node].EntryHead; entry != NoEntry; entry = _entries[entry].Next)
-        {
-            result.Add(_entries[entry].WordId);
-        }
-
-        return result;
     }
 
     private void UpdateMaxFrequency(int node, int frequency)

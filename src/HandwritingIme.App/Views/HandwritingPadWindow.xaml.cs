@@ -396,6 +396,7 @@ public partial class HandwritingPadWindow : Window
         if (_activeTouchId != -1)
         {
             // 复位上一段卡住的状态，避免交互锁计数失衡。
+            ClearTouchPressed(_activeTouchButton);
             (Application.Current as App)?.EndPadInteraction();
         }
 
@@ -403,6 +404,8 @@ public partial class HandwritingPadWindow : Window
         _activeTouchAt = NmCompat.TickCount64;
         _activeTouchStart = e.GetTouchPoint(this).Position;
         _activeTouchButton = FindButtonAncestor(e.OriginalSource as DependencyObject);
+        // 触摸不提升为鼠标事件，Button.IsPressed 不置位；手动驱动键帽下沉动画。
+        SetTouchPressed(_activeTouchButton, true);
         (Application.Current as App)?.BeginPadInteraction();
     }
 
@@ -421,6 +424,8 @@ public partial class HandwritingPadWindow : Window
         var start = _activeTouchStart;
         _activeTouchId = -1;
         _activeTouchButton = null;
+        // 抬起即清除按下态，触发键帽回弹动画（无论是否判定为轻点）。
+        ClearTouchPressed(button);
         (Application.Current as App)?.EndPadInteraction();
 
         var end = e.GetTouchPoint(this).Position;
@@ -442,6 +447,18 @@ public partial class HandwritingPadWindow : Window
         InvokeButtonClick(button);
         e.Handled = true;
     }
+
+    /// <summary>触摸按下时给按钮设按下态，驱动键帽下沉动画（触摸不提升为鼠标，IsPressed 不置位）。</summary>
+    private static void SetTouchPressed(ButtonBase? button, bool pressed)
+    {
+        if (button is not null)
+        {
+            Controls.KeyCapAssist.SetIsTouchPressed(button, pressed);
+        }
+    }
+
+    /// <summary>复位按钮的触摸按下态（含上一段卡住的手指）。</summary>
+    private static void ClearTouchPressed(ButtonBase? button) => SetTouchPressed(button, false);
 
     /// <summary>
     /// 安全取父节点：VisualTreeHelper.GetParent 只接受 Visual / Visual3D，

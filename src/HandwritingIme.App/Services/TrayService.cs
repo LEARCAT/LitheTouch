@@ -9,7 +9,7 @@ using HandwritingIme.Core.Models;
 namespace HandwritingIme.App.Services;
 
 /// <summary>
-/// 系统托盘（H.NotifyIcon，MIT 许可）。菜单项：显示/隐藏输入板、悬浮球、设置、退出。
+/// 系统托盘（H.NotifyIcon，MIT 许可）。菜单项：闲时隐藏、功能设置、软件更新、退出程序。
 ///
 /// 图标只走 <see cref="TaskbarIcon.Icon"/>（原生 HICON），从不设置 IconSource：
 /// 后者的 ImageSource→URI 转换分支会抛 UriFormatException，是托盘空白的根因。
@@ -18,8 +18,7 @@ namespace HandwritingIme.App.Services;
 public sealed class TrayService : IDisposable
 {
     private readonly TaskbarIcon _icon;
-    private readonly MenuItem _toggleItem;
-    private readonly MenuItem _ballItem;
+    private readonly MenuItem _idleHideItem;
     private readonly MenuItem _updateItem;
     private readonly Dictionary<int, Icon> _icons = new();
     private int _iconSize;
@@ -28,24 +27,22 @@ public sealed class TrayService : IDisposable
 
     private TrayService(string hotkeyText, Icon icon)
     {
-        _toggleItem = new MenuItem { Header = "显示输入板(_H)" };
-        _toggleItem.Click += (_, _) => TogglePadRequested?.Invoke(this, EventArgs.Empty);
+        // 闲时隐藏：勾选后闲置一段时间自动隐藏悬浮球，检测到输入意图再自动恢复。
+        _idleHideItem = new MenuItem { Header = "闲时隐藏(_I)", IsCheckable = true, IsChecked = false };
+        _idleHideItem.Click += (_, _) => IdleHideToggleRequested?.Invoke(this, EventArgs.Empty);
 
-        _ballItem = new MenuItem { Header = "显示悬浮球(_B)", IsCheckable = true, IsChecked = true };
-        _ballItem.Click += (_, _) => ToggleBallRequested?.Invoke(this, EventArgs.Empty);
-
-        var settingsItem = new MenuItem { Header = "设置(_S)..." };
+        var settingsItem = new MenuItem { Header = "功能设置(_S)..." };
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
         _updateItem = new MenuItem { Header = "软件更新(_U)" };
         _updateItem.Click += (_, _) => UpdateRequested?.Invoke(this, EventArgs.Empty);
 
-        var exitItem = new MenuItem { Header = "退出(_X)" };
+        var exitItem = new MenuItem { Header = "退出程序(_X)" };
         exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
 
+        // 菜单按多文样式精简：显示/隐藏输入板与悬浮球仍可用托盘左键、热键和设置窗口操作。
         var menu = new ContextMenu();
-        menu.Items.Add(_toggleItem);
-        menu.Items.Add(_ballItem);
+        menu.Items.Add(_idleHideItem);
         menu.Items.Add(settingsItem);
         menu.Items.Add(_updateItem);
         menu.Items.Add(new Separator());
@@ -103,7 +100,8 @@ public sealed class TrayService : IDisposable
 
     public event EventHandler? TogglePadRequested;
 
-    public event EventHandler? ToggleBallRequested;
+    /// <summary>菜单「闲时隐藏」勾选状态变化。</summary>
+    public event EventHandler? IdleHideToggleRequested;
 
     public event EventHandler? SettingsRequested;
 
@@ -111,15 +109,9 @@ public sealed class TrayService : IDisposable
 
     public event EventHandler? ExitRequested;
 
-    public void SetPadVisible(bool visible)
+    public void SetIdleHideEnabled(bool enabled)
     {
-        _toggleItem.Header = visible ? "隐藏输入板(_H)" : "显示输入板(_H)";
-    }
-
-    public void SetBallVisible(bool visible)
-    {
-        _ballItem.IsChecked = visible;
-        _ballItem.Header = visible ? "隐藏悬浮球(_B)" : "显示悬浮球(_B)";
+        _idleHideItem.IsChecked = enabled;
     }
 
     public void UpdateHotkeyText(string hotkeyText)

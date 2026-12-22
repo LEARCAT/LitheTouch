@@ -58,13 +58,7 @@ public readonly record struct RectD(double X, double Y, double Width, double Hei
             Math.Max(Right, other.Right),
             Math.Max(Bottom, other.Bottom));
 
-    public RectD Inflate(double dx, double dy)
-        => new(X - dx, Y - dy, Math.Max(0, Width + (2 * dx)), Math.Max(0, Height + (2 * dy)));
-
     public bool Contains(double x, double y) => x >= Left && x <= Right && y >= Top && y <= Bottom;
-
-    public bool IntersectsWith(RectD other)
-        => Left <= other.Right && other.Left <= Right && Top <= other.Bottom && other.Top <= Bottom;
 
     /// <summary>两个矩形在水平方向上的间隙（重叠时为 0）。</summary>
     public double HorizontalGapTo(RectD other)
