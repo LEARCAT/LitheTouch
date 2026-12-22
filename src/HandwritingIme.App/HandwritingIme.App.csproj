@@ -15,7 +15,7 @@
     <Version>0.1.9</Version>
     <AssemblyVersion>0.1.9.0</AssemblyVersion>
     <FileVersion>0.1.9.0</FileVersion>
-    <!-- exe 文件图标：石墨色手写笔（与托盘回退图标一致，资源管理器中可见）。 -->
+    <!-- exe 文件图标：普鲁士蓝钢笔（保留源图原色 #003153，与托盘回退图标一致，资源管理器中可见）。 -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -97,6 +97,8 @@
     <Resource Include="Assets\icons\tone-amber-floating-square.png" />
     <Resource Include="Assets\icons\tone-slate-floating.png" />
     <Resource Include="Assets\icons\tone-slate-floating-square.png" />
+    <Resource Include="Assets\icons\tone-default-floating.png" />
+    <Resource Include="Assets\icons\tone-default-floating-square.png" />
     <None Remove="Assets\icons\tone-blue-tray.ico" />
     <None Remove="Assets\icons\tone-green-tray.ico" />
     <None Remove="Assets\icons\tone-purple-tray.ico" />
@@ -108,6 +110,7 @@
     <None Remove="Assets\icons\tone-rose-tray.ico" />
     <None Remove="Assets\icons\tone-amber-tray.ico" />
     <None Remove="Assets\icons\tone-slate-tray.ico" />
+    <None Remove="Assets\icons\tone-default-tray.ico" />
     <EmbeddedResource Include="Assets\icons\tone-blue-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-blue-tray.ico" />
     <EmbeddedResource Include="Assets\icons\tone-green-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-green-tray.ico" />
     <EmbeddedResource Include="Assets\icons\tone-purple-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-purple-tray.ico" />
@@ -119,6 +122,47 @@
     <EmbeddedResource Include="Assets\icons\tone-rose-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-rose-tray.ico" />
     <EmbeddedResource Include="Assets\icons\tone-amber-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-amber-tray.ico" />
     <EmbeddedResource Include="Assets\icons\tone-slate-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-slate-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-default-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-default-tray.ico" />
+    <!-- 钢笔图案：12 种主题配色的悬浮球 PNG 与托盘多尺寸 ICO（手写笔原样式保留） -->
+    <Resource Include="Assets\icons\tone-blue-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-green-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-purple-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-orange-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-red-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-cyan-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-indigo-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-pine-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-rose-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-amber-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-slate-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-inkblack-floating-fountainpen.png" />
+    <Resource Include="Assets\icons\tone-default-floating-fountainpen.png" />
+    <None Remove="Assets\icons\tone-blue-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-green-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-purple-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-orange-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-red-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-cyan-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-indigo-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-pine-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-rose-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-amber-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-slate-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-inkblack-fountainpen-tray.ico" />
+    <None Remove="Assets\icons\tone-default-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-blue-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-blue-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-green-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-green-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-purple-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-purple-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-orange-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-orange-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-red-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-red-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-cyan-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-cyan-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-indigo-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-indigo-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-pine-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-pine-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-rose-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-rose-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-amber-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-amber-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-slate-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-slate-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-inkblack-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-inkblack-fountainpen-tray.ico" />
+    <EmbeddedResource Include="Assets\icons\tone-default-fountainpen-tray.ico" LogicalName="HandwritingIme.Assets.icons.tone-default-fountainpen-tray.ico" />
   </ItemGroup>
 
 </Project>

@@ -793,7 +793,7 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="图标配色" Style="{StaticResource SettingTitle}" />
-                                            <TextBlock Text="悬浮球与托盘图标同步切换（11 种配色，取自轻格分窗主题色）" Style="{StaticResource SettingHint}" />
+                                            <TextBlock Text="悬浮球与托盘图标同步切换（默认 / 主题配色可选）" Style="{StaticResource SettingHint}" />
                                         </StackPanel>
                                         <ComboBox Grid.Column="1"
                                                   Style="{StaticResource SettingComboBox}"

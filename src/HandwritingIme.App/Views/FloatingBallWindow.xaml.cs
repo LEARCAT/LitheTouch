@@ -149,7 +149,7 @@ public partial class FloatingBallWindow : Window
             // 窗口尚未挂到 PresentationSource 时 GetDpi 不可用，按 100% 处理。
         }
         var displayPixels = (int)Math.Ceiling(CurrentSize * dpi);
-        var image = IconThemeService.TryCreateFloatingImage(tone, shape, displayPixels);
+        var image = IconThemeService.TryCreateFloatingImage(tone, shape, FloatingBallIcon.FountainPen, displayPixels);
         if (image is null)
         {
             BallImage.Source = null;

@@ -64,8 +64,8 @@ public class AppSettingsTests
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(RecognizerKind.WindowsInk, settings.Recognizer);
         Assert.Equal(SpeechBackendKind.SystemSpeech, settings.SpeechBackend);
-        Assert.Equal(IconTone.Gray, settings.IconTone);
-        Assert.Equal(FloatingBallIcon.Pen, settings.FloatingBallIcon);
+        Assert.Equal(IconTone.Default, settings.IconTone);
+        Assert.Equal(FloatingBallIcon.FountainPen, settings.FloatingBallIcon);
         Assert.Equal(string.Empty, settings.WhisperModelPath);
     }
 
@@ -126,7 +126,7 @@ public class AppSettingsTests
         Assert.Equal(540, settings.PadWidth);
         Assert.Equal(360, settings.PadHeight);
         Assert.Equal(ThemeMode.Auto, settings.Theme);
-        Assert.Equal(IconTone.Blue, settings.IconTone);
+        Assert.Equal(IconTone.Default, settings.IconTone);
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(InjectionMethod.Auto, settings.InjectionMethod);
         Assert.Equal(WritingMode.SingleCharacter, settings.WritingMode);
@@ -219,7 +219,7 @@ public class AppSettingsTests
         }.Normalize();
 
         Assert.Equal(ThemeMode.Auto, settings.Theme);
-        Assert.Equal(IconTone.Blue, settings.IconTone);
+        Assert.Equal(IconTone.Default, settings.IconTone);
         Assert.Equal(KeyStyle.Classic, settings.KeyStyle);
         Assert.Equal(InjectionMethod.Auto, settings.InjectionMethod);
         Assert.Equal(WritingMode.SingleCharacter, settings.WritingMode);

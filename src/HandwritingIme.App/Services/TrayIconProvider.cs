@@ -22,14 +22,15 @@ internal static class TrayIconProvider
     /// 按配色读取内嵌的多尺寸 ICO，按目标像素尺寸挑一帧并构造 <see cref="Icon"/>。
     /// 任何失败都返回 null + 原因，绝不抛出：调用方据此静默跳过托盘。
     /// </summary>
-    public static Icon? TryLoad(int preferredSize, out string? error, IconTone tone = IconTone.Blue)
+    public static Icon? TryLoad(int preferredSize, out string? error, IconTone tone = IconTone.Blue,
+        FloatingBallIcon iconStyle = FloatingBallIcon.FountainPen)
     {
         error = null;
 
         try
         {
-            // 四套配色统一走键盘图标 ICO；新资源缺失时回退到旧 app.ico（保证托盘不空白）。
-            var bytes = IconThemeService.TryReadTrayBytes(tone) ?? ReadEmbeddedBytes();
+            // 按当前配色与图案读取托盘 ICO；新资源缺失时回退到旧 app.ico（保证托盘不空白）。
+            var bytes = IconThemeService.TryReadTrayBytes(tone, iconStyle) ?? ReadEmbeddedBytes();
             if (bytes is null)
             {
                 error = $"内嵌托盘图标资源不存在（{tone}）";

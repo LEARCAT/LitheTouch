@@ -80,9 +80,18 @@ public class RecentFeatureTests
         Assert.Equal(FloatingBallIcon.MouseVivid, vivid.FloatingBallIcon);
         Assert.Equal(FloatingBallIcon.MouseVivid, vivid.Clone().FloatingBallIcon);
 
-        // 损坏枚举值回退到默认手写笔。
+        // 新默认「钢笔」图案同样能持久化。
+        var fountain = new AppSettings { FloatingBallIcon = FloatingBallIcon.FountainPen }.Normalize();
+        Assert.Equal(FloatingBallIcon.FountainPen, fountain.FloatingBallIcon);
+        Assert.Equal(FloatingBallIcon.FountainPen, fountain.Clone().FloatingBallIcon);
+
+        // 原默认「手写笔」样式保留且可持久化。
+        var pen = new AppSettings { FloatingBallIcon = FloatingBallIcon.Pen }.Normalize();
+        Assert.Equal(FloatingBallIcon.Pen, pen.FloatingBallIcon);
+
+        // 损坏枚举值回退到默认钢笔。
         var broken = new AppSettings { FloatingBallIcon = (FloatingBallIcon)99 }.Normalize();
-        Assert.Equal(FloatingBallIcon.Pen, broken.FloatingBallIcon);
+        Assert.Equal(FloatingBallIcon.FountainPen, broken.FloatingBallIcon);
     }
 
     [Theory]
@@ -169,7 +178,7 @@ public class RecentFeatureTests
     [Fact]
     public void LitheZonesTone_SurvivesNormalizeCloneAndJson()
     {
-        Assert.Equal(12, NmCompat.GetValues<IconTone>().Length);
+        Assert.Equal(13, NmCompat.GetValues<IconTone>().Length);
 
         var settings = new AppSettings { IconTone = IconTone.DarkGreen }.Normalize();
 

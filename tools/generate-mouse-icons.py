@@ -24,6 +24,7 @@ OUT = ROOT / "src" / "HandwritingIme.App" / "Assets" / "icons"
 
 # 与 generate-app-icons.py 的 TONES 保持一致。
 TONES = {
+    "default": (0, 49, 83),     # 默认 普鲁士蓝 #003153
     "blue": (45, 127, 249),
     "green": (0, 168, 112),
     "purple": (142, 92, 247),

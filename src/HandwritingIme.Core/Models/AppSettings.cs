@@ -13,10 +13,11 @@ public enum ThemeMode
 }
 
 /// <summary>
-/// 悬浮球 / 托盘图标配色，取自轻格分窗 LitheZones 的 11 种主题强调色
+/// 悬浮球 / 托盘图标配色：默认（钢笔原图普鲁士蓝 #003153，免费）及
+/// 取自轻格分窗 LitheZones 的 11 种主题强调色 + 墨黑
 /// （https://gitee.com/learcat/lithezones，share/panel.py ACCENTS）。
 /// 枚举成员名保留旧版以保证 settings.json 中的名称继续有效；
-/// 数值与顺序按轻格分窗主题色重排，展示名与色值已全部替换。
+/// 新增项在末尾追加数值，不影响已保存设置。
 /// </summary>
 public enum IconTone
 {
@@ -32,6 +33,7 @@ public enum IconTone
     Gold = 9,      // 琥珀 #B7791F
     Gray = 10,     // 石墨 #5B6573
     InkBlack = 11, // 墨黑：安装图标同款近黑深石墨 + 对角光泽（新增配色）
+    Default = 12,  // 默认：普鲁士蓝 #003153（钢笔原图原色，免费）
 }
 
 /// <summary>悬浮球外形：圆形 / 圆角方形。托盘图标始终保持圆角方形。</summary>
@@ -42,14 +44,17 @@ public enum FloatingBallShape
 }
 
 /// <summary>
-/// 悬浮球图案：手写笔（默认，白色笔剪影）/ 深灰鼠标（圆底近黑）/ 多彩鼠标（圆底鲜明跟随主题色）。
-/// 只影响悬浮球；托盘图标始终保持手写笔图案，配色仍由 IconTone 统一控制。
+/// 悬浮球图案：钢笔（默认，白色钢笔笔尖与笔迹）/ 手写笔（原默认白色笔剪影）/
+/// 深灰鼠标（圆底近黑）/ 多彩鼠标（圆底鲜明跟随主题色）。
+/// 钢笔与手写笔同时驱动悬浮球与托盘；鼠标图案仅影响悬浮球，托盘保持当前钢笔/手写笔图案。
+/// 配色统一由 IconTone 控制。
 /// </summary>
 public enum FloatingBallIcon
 {
     Pen = 0,
     Mouse = 1,
     MouseVivid = 2,
+    FountainPen = 3,
 }
 
 /// <summary>虚拟键盘 / 手写侧栏的键帽造型风格。</summary>
@@ -157,8 +162,8 @@ public sealed class AppSettings
 
     public ThemeMode Theme { get; set; } = ThemeMode.Auto;
 
-    /// <summary>悬浮球 / 托盘图标配色（同步切换）。</summary>
-    public IconTone IconTone { get; set; } = IconTone.Blue;
+    /// <summary>悬浮球 / 托盘图标配色（同步切换）：默认普鲁士蓝。</summary>
+    public IconTone IconTone { get; set; } = IconTone.Default;
 
     /// <summary>键帽造型风格（虚拟键盘与手写侧栏同步）。</summary>
     public KeyStyle KeyStyle { get; set; } = KeyStyle.Classic;
@@ -229,8 +234,8 @@ public sealed class AppSettings
     /// <summary>悬浮球外形：圆形（默认）/ 圆角方形。</summary>
     public FloatingBallShape FloatingBallShape { get; set; } = FloatingBallShape.Round;
 
-    /// <summary>悬浮球图案：手写笔（默认）/ 鼠标（深灰圆底 + 白色鼠标轮廓）。</summary>
-    public FloatingBallIcon FloatingBallIcon { get; set; } = FloatingBallIcon.Pen;
+    /// <summary>悬浮球与托盘图案：钢笔（默认）/ 手写笔（原默认）/ 鼠标（仅悬浮球）。</summary>
+    public FloatingBallIcon FloatingBallIcon { get; set; } = FloatingBallIcon.FountainPen;
 
     /// <summary>是否显示系统托盘图标；关闭后仍可用热键 / 悬浮球。</summary>
     public bool ShowTrayIcon { get; set; } = true;
@@ -305,7 +310,7 @@ public sealed class AppSettings
         }
 
         var theme = NmCompat.IsDefined(Theme) ? Theme : ThemeMode.Auto;
-        var iconTone = NmCompat.IsDefined(IconTone) ? IconTone : IconTone.Blue;
+        var iconTone = NmCompat.IsDefined(IconTone) ? IconTone : IconTone.Default;
         var keyStyle = NmCompat.IsDefined(KeyStyle) ? KeyStyle : KeyStyle.Classic;
         var injection = NmCompat.IsDefined(InjectionMethod) ? InjectionMethod : HandwritingIme.Core.Models.InjectionMethod.Auto;
         var writingMode = NmCompat.IsDefined(WritingMode) ? WritingMode : HandwritingIme.Core.Models.WritingMode.SingleCharacter;
@@ -321,7 +326,7 @@ public sealed class AppSettings
         var hookMode = NmCompat.IsDefined(HookMode) ? HookMode : Services.KeyboardHookMode.Minimal;
         var ballEdge = NmCompat.IsDefined(FloatingBallEdge) ? FloatingBallEdge : BallDockEdge.None;
         var ballShape = NmCompat.IsDefined(FloatingBallShape) ? FloatingBallShape : FloatingBallShape.Round;
-        var ballIcon = NmCompat.IsDefined(FloatingBallIcon) ? FloatingBallIcon : FloatingBallIcon.Pen;
+        var ballIcon = NmCompat.IsDefined(FloatingBallIcon) ? FloatingBallIcon : FloatingBallIcon.FountainPen;
 
         return new AppSettings
         {
@@ -408,8 +413,8 @@ public sealed class AppSettings
         if (!isActivated)
         {
             KeyStyle = KeyStyle.Classic;
-            IconTone = IconTone.Gray;
-            FloatingBallIcon = FloatingBallIcon.Pen;
+            IconTone = IconTone.Default;
+            FloatingBallIcon = FloatingBallIcon.FountainPen;
         }
 
         if (!canUseThirdPartyBackends)

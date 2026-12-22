@@ -150,6 +150,7 @@ public partial class SettingsViewModel : ObservableObject
 
     public IReadOnlyList<Choice<IconTone>> IconToneOptions { get; } = new[]
     {
+        new Choice<IconTone>(IconTone.Default, "默认"),
         new Choice<IconTone>(IconTone.Blue, "蔚蓝"),
         new Choice<IconTone>(IconTone.Mint, "青绿"),
         new Choice<IconTone>(IconTone.Violet, "紫罗兰"),

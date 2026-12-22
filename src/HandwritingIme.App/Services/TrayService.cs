@@ -23,6 +23,7 @@ public sealed class TrayService : IDisposable
     private readonly Dictionary<int, Icon> _icons = new();
     private int _iconSize;
     private IconTone _tone = IconTone.Blue;
+    private FloatingBallIcon _iconStyle = FloatingBallIcon.FountainPen;
     private bool _disposed;
 
     private TrayService(string hotkeyText, Icon icon)
@@ -62,7 +63,8 @@ public sealed class TrayService : IDisposable
     /// 创建托盘；图标 / 句柄初始化失败时返回 null 并给出原因，绝不抛出。
     /// 调用方（App）据此静默跳过托盘，热键与悬浮球继续可用。
     /// </summary>
-    public static TrayService? TryCreate(string hotkeyText, out string? error, IconTone tone = IconTone.Blue)
+    public static TrayService? TryCreate(string hotkeyText, out string? error,
+        IconTone tone = IconTone.Blue, FloatingBallIcon iconStyle = FloatingBallIcon.FountainPen)
     {
         error = null;
         Icon? icon = null;
@@ -71,7 +73,7 @@ public sealed class TrayService : IDisposable
         try
         {
             var size = GetTrayIconSize();
-            icon = TrayIconProvider.TryLoad(size, out var iconError, tone);
+            icon = TrayIconProvider.TryLoad(size, out var iconError, tone, iconStyle);
             if (icon is null)
             {
                 error = $"托盘图标加载失败，已跳过托盘（热键 / 悬浮球仍可用）：{iconError}";
@@ -82,6 +84,7 @@ public sealed class TrayService : IDisposable
             service._icons[size] = icon;
             service._iconSize = size;
             service._tone = tone;
+            service._iconStyle = iconStyle;
             icon = null; // 所有权移交给 service
 
             service._icon.ForceCreate(false);
@@ -142,15 +145,21 @@ public sealed class TrayService : IDisposable
     /// <summary>
     /// 切换托盘图标配色：清掉旧配色缓存并立即换帧。与悬浮球由同一 <see cref="IconTone"/> 驱动。
     /// </summary>
-    public void SetIconTone(IconTone tone)
+    public void SetIconTone(IconTone tone) => SetIcon(tone, _iconStyle);
+
+    /// <summary>切换托盘图标图案：「钢笔 / 手写笔」与悬浮球同步；鼠标图案时保持钢笔托盘。</summary>
+    public void SetIconStyle(FloatingBallIcon icon) => SetIcon(_tone, icon);
+
+    private void SetIcon(IconTone tone, FloatingBallIcon iconStyle)
     {
-        if (_disposed || tone == _tone)
+        if (_disposed || (tone == _tone && iconStyle == _iconStyle))
         {
             return;
         }
 
         _tone = tone;
-        // 缓存按尺寸索引，配色切换后必须清空，否则会拿到旧配色的图标。
+        _iconStyle = iconStyle;
+        // 缓存按尺寸索引，配色 / 图案切换后必须清空，否则会拿到旧图标。
         foreach (var cached in _icons.Values)
         {
             cached.Dispose();
@@ -158,10 +167,10 @@ public sealed class TrayService : IDisposable
         _icons.Clear();
 
         var size = GetTrayIconSize();
-        var icon = TrayIconProvider.TryLoad(size, out var error, tone);
+        var icon = TrayIconProvider.TryLoad(size, out var error, tone, iconStyle);
         if (icon is null)
         {
-            ErrorLog.AppendLine($"切换托盘图标配色到 {tone} 失败：{error}");
+            ErrorLog.AppendLine($"切换托盘图标到 {tone}/{iconStyle} 失败：{error}");
             return;
         }
 
@@ -227,7 +236,7 @@ public sealed class TrayService : IDisposable
             return cached;
         }
 
-        var icon = TrayIconProvider.TryLoad(size, out var error, _tone);
+        var icon = TrayIconProvider.TryLoad(size, out var error, _tone, _iconStyle);
         if (icon is null)
         {
             ErrorLog.AppendLine($"切换托盘图标到 {size}px 失败：{error}");

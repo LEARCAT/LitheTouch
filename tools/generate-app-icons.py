@@ -23,6 +23,7 @@ OUT = ROOT / "src" / "HandwritingIme.App" / "Assets" / "icons"
 
 # 轻格分窗 LitheZones 的 11 种主题强调色（https://gitee.com/learcat/lithezones，share/panel.py ACCENTS）
 TONES = {
+    "default": (0, 49, 83),     # 默认 普鲁士蓝 #003153
     "blue": (45, 127, 249),     # 蔚蓝 #2D7FF9
     "green": (0, 168, 112),     # 青绿 #00A870
     "purple": (142, 92, 247),   # 紫罗兰 #8E5CF7

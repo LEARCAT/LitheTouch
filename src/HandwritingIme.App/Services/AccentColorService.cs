@@ -28,6 +28,8 @@ public static class AccentColorService
             [IconTone.Pink] = Color.FromRgb(0xD8, 0x1B, 0x60), // 玫红
             [IconTone.Gold] = Color.FromRgb(0xB7, 0x79, 0x1F), // 琥珀
             [IconTone.Gray] = Color.FromRgb(0x5B, 0x65, 0x73), // 石墨
+            [IconTone.InkBlack] = Color.FromRgb(0x2F, 0x35, 0x3C), // 墨黑
+            [IconTone.Default] = Color.FromRgb(0x00, 0x31, 0x53), // 默认：普鲁士蓝 #003153
         };
 
     /// <summary>让强调色与按键按下色跟随图标主色；失败时保留主题默认色，不抛异常。</summary>
@@ -43,7 +45,7 @@ public static class AccentColorService
 
             if (!ToneColors.TryGetValue(tone, out var color))
             {
-                color = ToneColors[IconTone.Blue];
+                color = ToneColors[IconTone.Default];
             }
 
             app.Resources["AccentBrush"] = new SolidColorBrush(color);
