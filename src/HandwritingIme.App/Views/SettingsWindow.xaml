@@ -361,12 +361,13 @@
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="0"
-                                Padding="{TemplateBinding Padding}">
+                                BorderThickness="0"
+                                CornerRadius="0">
                             <Grid>
+                                <!-- 暗层铺满整个按钮（含左右 Padding 区），避免悬停时四周留一圈未变暗的亮边。 -->
                                 <Border x:Name="Shade" Background="Black" Opacity="0" IsHitTestVisible="False" />
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>

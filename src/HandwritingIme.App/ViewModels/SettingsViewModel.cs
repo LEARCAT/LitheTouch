@@ -588,8 +588,11 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         var updated = BuildSettings();
-        // 视觉类仅未授权时降级；第三方后端仅旗舰版可用（社区版恒为 false）。
-        var visualDowngraded = !IsActivated && KeyStyle != KeyStyle.Classic;
+        // 视觉类仅未授权时降级：仅默认配色 + 轻格经典可保存（社区版固定钢笔图案）；
+        // 第三方后端仅旗舰版可用（社区版恒为 false）。
+        var visualDowngraded = !IsActivated && (
+            KeyStyle != KeyStyle.Classic
+            || IconTone != IconTone.Default);
         var backendDowngraded = !CanUseThirdPartyBackends && (
             Recognizer != RecognizerKind.WindowsInk
             || SpeechBackend != SpeechBackendKind.SystemSpeech
@@ -597,13 +600,14 @@ public partial class SettingsViewModel : ObservableObject
 
         updated.RestrictForLicense(IsActivated, CanUseThirdPartyBackends);
         ErrorMessage = visualDowngraded || backendDowngraded
-            ? "已保存免费可用配置；键盘风格需购买年费版 / 标准版 / 旗舰版授权，"
+            ? "已保存免费可用配置；键盘风格 / 图标配色需购买年费版 / 标准版 / 旗舰版授权，"
               + "第三方识别 / 语音后端需购买旗舰版授权后才能保存。"
             : null;
 
         if (visualDowngraded)
         {
             KeyStyle = updated.KeyStyle;
+            IconTone = updated.IconTone;
         }
         if (backendDowngraded)
         {

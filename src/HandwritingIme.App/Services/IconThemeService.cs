@@ -88,6 +88,7 @@ internal static class IconThemeService
     private static string FileName(IconTone tone) => tone switch
     {
         // 文件名沿用轻格分窗主题色键名，和 tools/generate-app-icons.py 的 TONES 一致。
+        IconTone.Blue => "tone-blue",
         IconTone.Mint => "tone-green",
         IconTone.Orange => "tone-orange",
         IconTone.Violet => "tone-purple",
