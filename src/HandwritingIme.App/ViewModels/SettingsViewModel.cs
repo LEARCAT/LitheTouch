@@ -377,9 +377,17 @@ public partial class SettingsViewModel : ObservableObject
     /// 设置界面展示的「透明度」：0% = 完全不透明，80% = 最透明。
     /// 内部 <see cref="FloatingBallOpacity"/> 保存的是不透明度，两者互为补数。
     /// </summary>
+    /// <summary>Win7 分层窗口半透明会出现棋盘格 / 分块伪影，仅 Win8+ 开放透明度滑块。</summary>
+    public bool IsTransparencySupported =>
+        !(Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1);
+
+    public string TransparencyHint => IsTransparencySupported
+        ? "0% 为完全不透明，向右越透明"
+        : "Win7 系统不支持悬浮球半透明，已固定为完全不透明";
+
     public double FloatingBallTransparency
     {
-        get => Math.Round((1d - FloatingBallOpacity) * 100d, 0);
+        get => IsTransparencySupported ? Math.Round((1d - FloatingBallOpacity) * 100d, 0) : 0d;
         set
         {
             var clamped = NmCompat.Clamp(value, 0d, 80d);

@@ -178,11 +178,13 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void Normalize_ClampsFloatingBallOpacityToAllow80PercentTransparency()
+    public void Normalize_ClampsFloatingBallOpacityToFullTransparencyRange()
     {
-        var settings = new AppSettings { FloatingBallOpacity = 0.05 }.Normalize();
-
-        Assert.Equal(0.2, settings.FloatingBallOpacity);
+        Assert.Equal(1.0, new AppSettings().FloatingBallOpacity);
+        Assert.Equal(0.0, new AppSettings { FloatingBallOpacity = -0.05 }.Normalize().FloatingBallOpacity);
+        Assert.Equal(0.05, new AppSettings { FloatingBallOpacity = 0.05 }.Normalize().FloatingBallOpacity);
+        Assert.Equal(1.0, new AppSettings { FloatingBallOpacity = 1.5 }.Normalize().FloatingBallOpacity);
+        Assert.Equal(1.0, new AppSettings { FloatingBallOpacity = double.NaN }.Normalize().FloatingBallOpacity);
     }
 
     [Theory]

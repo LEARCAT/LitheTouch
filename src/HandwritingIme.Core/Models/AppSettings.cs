@@ -225,8 +225,9 @@ public sealed class AppSettings
     /// <summary>锁定悬浮球位置（禁止拖动）。</summary>
     public bool LockFloatingBall { get; set; }
 
-    /// <summary>悬浮球不透明度（0.20~1.00）。默认 0.80 对应界面「透明度 20%」。</summary>
-    public double FloatingBallOpacity { get; set; } = 0.8;
+    /// <summary>悬浮球不透明度（0.00~1.00）。默认 1.00 对应界面「透明度 0%」（完全不透明），
+    /// 避免 Win7 下半透明分层窗口出现棋盘格/分块显示异常。</summary>
+    public double FloatingBallOpacity { get; set; } = 1.0;
 
     /// <summary>悬浮球缩放（0.7~1.5）。默认 0.80 对应界面「缩放 0.80×」。</summary>
     public double FloatingBallScale { get; set; } = 0.8;
@@ -367,7 +368,7 @@ public sealed class AppSettings
             HookMode = hookMode,
             LockFloatingBall = LockFloatingBall,
             FloatingBallOpacity = NmCompat.Clamp(
-                double.IsNaN(FloatingBallOpacity) ? 1.0 : FloatingBallOpacity, 0.2, 1.0),
+                double.IsNaN(FloatingBallOpacity) ? 1.0 : FloatingBallOpacity, 0.0, 1.0),
             FloatingBallScale = NmCompat.Clamp(
                 double.IsNaN(FloatingBallScale) ? 1.0 : FloatingBallScale, 0.7, 1.5),
             FloatingBallShape = ballShape,

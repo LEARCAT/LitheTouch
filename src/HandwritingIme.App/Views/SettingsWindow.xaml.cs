@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using HandwritingIme.App.ViewModels;
 using HandwritingIme.Core.Models;
 using HandwritingIme.Core.Services;
@@ -126,7 +127,7 @@ public partial class SettingsWindow : Window
     /// <summary>自绘标题栏拖动（WindowStyle=None 时没有系统标题栏）。</summary>
     private void OnTitleBarMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left)
+        if (e.ChangedButton != MouseButton.Left || IsInsideTitleButton(e.OriginalSource as DependencyObject))
         {
             return;
         }
@@ -141,13 +142,48 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private static bool IsInsideTitleButton(DependencyObject? element)
+    {
+        while (element is not null)
+        {
+            if (element is Button)
+            {
+                return true;
+            }
+
+            if (element is Window)
+            {
+                break;
+            }
+
+            element = element is Visual || element is System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+
+        return false;
+    }
+
     // 自绘标题栏触摸拖动：Win7 上 DragMove 对触摸不可靠，改用触点位移直接改窗口坐标。
     private int _titleTouchId = -1;
+    private int _closeTouchId = -1;
     private Point _titleTouchOrigin;
     private Point _windowOrigin;
 
     private void OnTitleBarTouchDown(object sender, TouchEventArgs e)
     {
+        // 关闭按钮：触摸不提升为鼠标事件，Button.Click 不会触发；
+        // 这里单独记住触点，抬起时直接关闭，避免标题栏拖动吞掉触摸。
+        if (IsInsideTitleButton(e.OriginalSource as DependencyObject))
+        {
+            if (_closeTouchId == -1)
+            {
+                _closeTouchId = e.TouchDevice.Id;
+                e.Handled = true;
+            }
+            return;
+        }
+
         if (_titleTouchId != -1)
         {
             return;
@@ -174,6 +210,14 @@ public partial class SettingsWindow : Window
 
     private void OnTitleBarTouchUp(object sender, TouchEventArgs e)
     {
+        if (e.TouchDevice.Id == _closeTouchId)
+        {
+            _closeTouchId = -1;
+            e.Handled = true;
+            OnCloseClick(sender, new RoutedEventArgs());
+            return;
+        }
+
         if (e.TouchDevice.Id != _titleTouchId)
         {
             return;
@@ -187,6 +231,54 @@ public partial class SettingsWindow : Window
     {
         Result = null;
         Close();
+    }
+
+    // 滑块触摸拖动：Win7 上 WPF Slider 的 Thumb 对触摸拖动不可靠，
+    // 直接按触点在轨道上的比例换算 Value，并捕获触点保证跟手。
+    private static void UpdateSliderFromTouch(Slider slider, TouchEventArgs e)
+    {
+        if (slider.Template.FindName("PART_Track", slider) is not System.Windows.Controls.Primitives.Track track)
+        {
+            return;
+        }
+
+        var width = track.ActualWidth;
+        if (width <= 0)
+        {
+            return;
+        }
+
+        var x = e.GetTouchPoint(track).Position.X;
+        var ratio = x <= 0 ? 0d : x >= width ? 1d : x / width;
+        slider.Value = slider.Minimum + ratio * (slider.Maximum - slider.Minimum);
+    }
+
+    private void OnSliderTouchDown(object sender, TouchEventArgs e)
+    {
+        if (sender is Slider slider && slider.IsEnabled)
+        {
+            UpdateSliderFromTouch(slider, e);
+            e.TouchDevice.Capture(slider);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSliderTouchMove(object sender, TouchEventArgs e)
+    {
+        if (sender is Slider slider && e.TouchDevice.Captured == slider)
+        {
+            UpdateSliderFromTouch(slider, e);
+            e.Handled = true;
+        }
+    }
+
+    private void OnSliderTouchUp(object sender, TouchEventArgs e)
+    {
+        if (sender is Slider slider && e.TouchDevice.Captured == slider)
+        {
+            slider.ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+        }
     }
 
     private enum HotkeyCaptureTarget { None, Main, Mode }

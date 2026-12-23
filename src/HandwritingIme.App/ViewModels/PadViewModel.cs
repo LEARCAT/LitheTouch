@@ -2970,6 +2970,8 @@ public partial class PadViewModel : ObservableObject
 
         if (_candidatePool.Count == 0)
         {
+            // 无候选时给出明确反馈，避免用户分不清「没有候选」与「触摸没响应」。
+            StatusText = "暂无候选词可展开";
             return;
         }
 

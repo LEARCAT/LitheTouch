@@ -49,7 +49,7 @@ public partial class HandwritingPadWindow : Window
     private long _activeTouchAt;
     private const double TouchTapThreshold = 14; // DIP
     // 触摸抬起被 Panning 吞掉时，超时后允许下一根手指重新接管，避免"要等一会"才能滑动。
-    private const long TouchStateTimeoutMs = 600;
+    private const long TouchStateTimeoutMs = 250;
 
     public HandwritingPadWindow(PadViewModel viewModel)
     {
@@ -404,7 +404,8 @@ public partial class HandwritingPadWindow : Window
         _activeTouchAt = NmCompat.TickCount64;
         _activeTouchStart = e.GetTouchPoint(this).Position;
         _activeTouchButton = FindButtonAncestor(e.OriginalSource as DependencyObject);
-        // 触摸不提升为鼠标事件，Button.IsPressed 不置位；手动驱动键帽下沉动画。
+        // 触摸不提升为鼠标事件，Button.IsPressed 不置位；手动驱动键帽按下反馈。
+
         SetTouchPressed(_activeTouchButton, true);
         (Application.Current as App)?.BeginPadInteraction();
     }
@@ -424,9 +425,10 @@ public partial class HandwritingPadWindow : Window
         var start = _activeTouchStart;
         _activeTouchId = -1;
         _activeTouchButton = null;
-        // 抬起即清除按下态，触发键帽回弹动画（无论是否判定为轻点）。
-        ClearTouchPressed(button);
+        // 交互锁与按下态立即释放，不引入任何延迟；Win7 的即时加深色与 Win8+ 的动画
+        // 都由 XAML 按下态触发器表达，抬起后直接复位。
         (Application.Current as App)?.EndPadInteraction();
+        ClearTouchPressed(button);
 
         var end = e.GetTouchPoint(this).Position;
         var dx = end.X - start.X;
@@ -448,7 +450,7 @@ public partial class HandwritingPadWindow : Window
         e.Handled = true;
     }
 
-    /// <summary>触摸按下时给按钮设按下态，驱动键帽下沉动画（触摸不提升为鼠标，IsPressed 不置位）。</summary>
+    /// <summary>触摸按下时给按钮设按下态，驱动键帽按下反馈（Win8+ 下沉动画 / Win7 即时加深色）。</summary>
     private static void SetTouchPressed(ButtonBase? button, bool pressed)
     {
         if (button is not null)

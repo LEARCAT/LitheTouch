@@ -46,16 +46,25 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="4"
-                                Padding="{TemplateBinding Padding}"
                                 RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="ToolButtonPressScale" ScaleX="1" ScaleY="1" />
                             </Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid>
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <Border Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsPressed" Value="True">
-                                                                <Trigger.EnterActions>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                                <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleX"
@@ -75,6 +84,10 @@
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
+                            </Trigger>
+                            <!-- 触摸按下驱动同一按下态（Win7 加深蒙层 / Win8+ 动画）。 -->
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -158,7 +171,14 @@
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="ToolPressScale" ScaleX="1" ScaleY="1" />
                             </Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Grid>
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -166,7 +186,8 @@
                                 <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                                                <Trigger.EnterActions>
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                                <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleX"
@@ -186,6 +207,9 @@
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -215,15 +239,26 @@
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Grid>
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ToolButtonHoverBackground}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                                            </Trigger>
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.28" />
                             </Trigger>
@@ -254,12 +289,18 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
-                                Padding="{TemplateBinding Padding}">
+                                CornerRadius="4">
                             <Grid>
-                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                                  TextElement.Foreground="{TemplateBinding Foreground}" />
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <Border Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                      TextElement.Foreground="{TemplateBinding Foreground}" />
+                                </Border>
                                 <Border x:Name="SelectedBar"
                                         Height="3"
                                         Margin="2,0,2,1"
@@ -282,6 +323,12 @@
                             </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -309,14 +356,27 @@
                         <Border x:Name="Bd"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <Grid>
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <Border Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                                </Border>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource CandidateHoverBackground}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -350,8 +410,15 @@
                             <Border.RenderTransform>
                                 <ScaleTransform x:Name="PagePressScale" ScaleX="1" ScaleY="1" />
                             </Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Grid>
+                                <Border x:Name="PressOverlay"
+                                        Background="{DynamicResource KeyPressOverlayBrush}"
+                                        CornerRadius="4"
+                                        Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -361,6 +428,7 @@
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -381,6 +449,9 @@
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -430,12 +501,19 @@
                                     <Border Background="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.TintBrush)}"
                                             CornerRadius="{DynamicResource SkinKeyCorner}"
                                             SnapsToDevicePixels="True" />
+                                    <Border x:Name="PressOverlay"
+                                            Background="{DynamicResource KeyPressOverlayBrush}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            Visibility="Collapsed"
+                                            IsHitTestVisible="False"
+                                            SnapsToDevicePixels="True" />
                                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Grid>
                             </Border>
                         </Grid>
                         <ControlTemplate.Triggers>
-                                                        <Trigger Property="IsPressed" Value="True">
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -464,6 +542,9 @@
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -871,7 +952,6 @@
                             </Button>
                             <Button Style="{StaticResource PageButtonStyle}"
                                     Command="{Binding ToggleCandidatePanelCommand}"
-                                    IsEnabled="{Binding HasCandidates}"
                                     ToolTip="展开候选词面板">
                                 <Viewbox Width="22" Height="22" Stretch="Uniform"
                                          HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -980,8 +1060,10 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <Button Content="删除" Style="{StaticResource PadActionKeyStyle}"
-                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）" />
+                            <Button Style="{StaticResource PadActionKeyStyle}"
+                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）">
+                                <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Backspace}" Width="20" Height="20" />
+                            </Button>
 
                             <Button Grid.Row="1" Content="重写" Style="{StaticResource PadKeyStyle}"
                                     Command="{Binding ClearCommand}" ToolTip="重写：清空手写板" />

@@ -1,5 +1,5 @@
 ﻿#define AppName "轻格手写 LitheTouch"
-#define AppVersion "0.1.9"
+#define AppVersion "0.1.10"
 #define AppPublisher "LiteSoft"
 #define AppExeName "LitheTouch.exe"
 
@@ -12,7 +12,9 @@ AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\LitheTouch
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
+; 主程序 manifest 声明 requireAdministrator，安装包同样默认请求管理员权限，
+; 避免覆盖升级时旧版卸载与文件替换失败（DeleteFile 错误 5），并避免启动时二次 UAC。
+PrivilegesRequired=admin
 OutputDir=..\artifacts\installer
 OutputBaseFilename=LitheTouchSetup-{#AppVersion}
 ; 用 fast 而非 max：max 压缩比虽高，但双击安装包时要先解压整个包，
@@ -26,6 +28,12 @@ LicenseFile=
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[Messages]
+; 覆盖 Inno Setup 简体中文默认文案，将「一定要」统一改为「确定要」
+DiskSpaceWarning=安装程序至少需要 %1 KB 的可用空间才能安装，但选定驱动器只有 %2 KB 的可用空间。%n%n您确定要继续吗？
+DirExists=文件夹：%n%n%1%n%n已经存在。您确定要安装到这个文件夹中吗？
+NoUninstallWarning=安装程序检测到下列组件已在您的电脑中安装：%n%n%1%n%n取消选定这些组件将不能卸载它们。%n%n您确定要继续吗？
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
@@ -48,14 +56,15 @@ Type: filesandordirs; Name: "{app}\*"
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"
 Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-; 全新安装：保留「立即运行」勾选；升级安装完成后自动启动（版本提示见 CurPageChanged）。
+; 安装程序已请求管理员权限，runascurrentuser 继承同一提权令牌启动主程序，避免 CreateProcess 740。
+; 全新安装保留「立即运行」勾选；升级安装完成后自动启动（版本提示见 CurPageChanged）。
 ; 升级分支不加 skipifsilent：静默升级（在线更新）也由安装包按 {app} 兜底拉起新版，
 ; 助手检测到已运行便不会重复启动，避免更新完成后软件不自启或双开。
-Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent; Check: FreshInstall
-Filename: "{app}\{#AppExeName}"; Flags: nowait; Check: IsUpgrade
+Filename: "{app}\{#AppExeName}"; Description: "立即运行 {#AppName}"; Flags: nowait postinstall skipifsilent runascurrentuser; Check: FreshInstall
+Filename: "{app}\{#AppExeName}"; Flags: nowait runascurrentuser; Check: IsUpgrade
 
 [UninstallDelete]
 ; 连同安装目录一起删除：即使里面有安装时未登记的文件（运行期生成、旧版残留等）也不保留文件夹。
@@ -141,6 +150,18 @@ begin
     Result := RegKeyExists(HKLM64, LitheUninstallKey);
 end;
 
+{ 旧安装目录里已有主程序时也视为覆盖安装：注册表键可能被手动清理，
+  但目标目录仍存在受保护/被占用的旧文件，同样需要提权卸载并结束旧进程。 }
+function OldInstallFilesExist: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\' + LitheExeName));
+end;
+
+function ExistingLitheInstall: Boolean;
+begin
+  Result := OldLitheInstallExists or OldInstallFilesExist;
+end;
+
 function SilentUninstallAt(RootKey: Integer): Boolean;
 var
   Cmd, Exe, UninstallArgs, OldPid: String;
@@ -198,9 +219,22 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  UpgradeDetected := OldLitheInstallExists;
+  UpgradeDetected := ExistingLitheInstall;
   if not UpgradeDetected then
     Exit;
+
+  { 覆盖安装与之前一样静默卸载旧版，不额外弹确认框；
+    用户数据（设置 / 词频 / 授权）位于 %APPDATA%\LitheTouch，不受影响。 }
+
+  { 旧版以管理员安装时桌面快捷方式在「所有用户桌面」，用户级安装在「当前用户桌面」，
+    两次安装会留下两个同名图标；管理员安装时顺手清掉公共桌面的重复快捷方式。 }
+  if IsAdmin then
+    DeleteFile(ExpandConstant('{commondesktop}\{#AppName}.lnk'));
+
+  { 无论是否走卸载程序，都先结束旧主程序释放文件句柄，
+    否则 [InstallDelete] 删除被占用的 DLL 会报「DeleteFile 失败；错误代码 5」。 }
+  TerminateOldMainProcess;
+  Sleep(800);
 
   SilentUninstallAt(HKLM);
   if IsWin64 then

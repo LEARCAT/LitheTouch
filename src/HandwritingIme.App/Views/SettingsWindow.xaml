@@ -348,6 +348,34 @@
             </Setter>
         </Style>
 
+        <!-- 标题栏关闭按钮：无外框、无悬停底框，也不弹 ToolTip（触摸时气泡和手型光标会干扰关闭）。 -->
+        <Style x:Key="TitleBarCloseButton" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Arrow" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 强调按钮（保存）：始终保持深色 AccentBrush 底 + 白字，
              悬停/按下只在底色上叠加暗层，避免被自动主题的浅色 SettingHoverBackground
              覆盖后出现「浅底白字」看不清的问题。 -->
@@ -423,13 +451,8 @@
                                    Margin="8,0,0,0"
                                    Foreground="{DynamicResource SubtleForeground}" />
                     </StackPanel>
-                    <Button Width="34"
-                            Height="28"
-                            Margin="0,0,10,0"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Click="OnCloseClick"
-                            ToolTip="关闭">
+                    <Button Style="{StaticResource TitleBarCloseButton}"
+                            Click="OnCloseClick">
                         <TextBlock Text="×" FontSize="17" LineHeight="18"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
@@ -574,7 +597,11 @@
                                                 <ColumnDefinition Width="52" />
                                             </Grid.ColumnDefinitions>
                                             <Slider Minimum="480" Maximum="980" TickFrequency="20"
-                                                    IsSnapToTickEnabled="True" Value="{Binding PadWidth}"
+                                                    IsSnapToTickEnabled="True"
+                                                    PreviewTouchDown="OnSliderTouchDown"
+                                                    PreviewTouchMove="OnSliderTouchMove"
+                                                    PreviewTouchUp="OnSliderTouchUp"
+                                                    Value="{Binding PadWidth}"
                                                     VerticalAlignment="Center" Margin="0,0,8,0" />
                                             <TextBlock Grid.Column="1" Text="{Binding PadWidth, StringFormat={}{0:0}}"
                                                        VerticalAlignment="Center" TextAlignment="Right" />
@@ -591,7 +618,11 @@
                                                 <ColumnDefinition Width="52" />
                                             </Grid.ColumnDefinitions>
                                             <Slider Minimum="320" Maximum="1080" TickFrequency="10"
-                                                    IsSnapToTickEnabled="True" Value="{Binding PadHeight}"
+                                                    IsSnapToTickEnabled="True"
+                                                    PreviewTouchDown="OnSliderTouchDown"
+                                                    PreviewTouchMove="OnSliderTouchMove"
+                                                    PreviewTouchUp="OnSliderTouchUp"
+                                                    Value="{Binding PadHeight}"
                                                     VerticalAlignment="Center" Margin="0,0,8,0" />
                                             <TextBlock Grid.Column="1" Text="{Binding PadHeight, StringFormat={}{0:0}}"
                                                        VerticalAlignment="Center" TextAlignment="Right" />
@@ -632,14 +663,19 @@
                                 <Border Style="{StaticResource SettingRowBorder}">
                                     <StackPanel>
                                         <TextBlock Text="透明度" Style="{StaticResource SettingTitle}" />
-                                        <TextBlock Text="0% 为完全不透明，向右越透明" Style="{StaticResource SettingHint}" />
+                                        <TextBlock Text="{Binding TransparencyHint}" Style="{StaticResource SettingHint}" />
                                         <Grid Margin="0,8,0,0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="52" />
                                             </Grid.ColumnDefinitions>
                                             <Slider Minimum="0" Maximum="80" TickFrequency="5"
-                                                    IsSnapToTickEnabled="True" Value="{Binding FloatingBallTransparency}" />
+                                                    IsEnabled="{Binding IsTransparencySupported}"
+                                                    IsSnapToTickEnabled="True"
+                                                    PreviewTouchDown="OnSliderTouchDown"
+                                                    PreviewTouchMove="OnSliderTouchMove"
+                                                    PreviewTouchUp="OnSliderTouchUp"
+                                                    Value="{Binding FloatingBallTransparency}" />
                                             <TextBlock Grid.Column="1" Text="{Binding FloatingBallTransparency, StringFormat={}{0}%}"
                                                        VerticalAlignment="Center" TextAlignment="Right" />
                                         </Grid>
@@ -655,7 +691,11 @@
                                                 <ColumnDefinition Width="52" />
                                             </Grid.ColumnDefinitions>
                                             <Slider Minimum="0.7" Maximum="1.5" TickFrequency="0.05"
-                                                    IsSnapToTickEnabled="True" Value="{Binding FloatingBallScale}" />
+                                                    IsSnapToTickEnabled="True"
+                                                    PreviewTouchDown="OnSliderTouchDown"
+                                                    PreviewTouchMove="OnSliderTouchMove"
+                                                    PreviewTouchUp="OnSliderTouchUp"
+                                                    Value="{Binding FloatingBallScale}" />
                                             <TextBlock Grid.Column="1" Text="{Binding FloatingBallScale, StringFormat={}{0:0.00}×}"
                                                        VerticalAlignment="Center" TextAlignment="Right" />
                                         </Grid>

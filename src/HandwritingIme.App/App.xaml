@@ -1,6 +1,7 @@
 <Application x:Class="HandwritingIme.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
              xmlns:views="clr-namespace:HandwritingIme.App.Views"
              xmlns:icons="clr-namespace:HandwritingIme.App.Services"
              ShutdownMode="OnExplicitShutdown">
@@ -15,6 +16,12 @@
             <views:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
             <views:SymbolCategorySelectedConverter x:Key="SymbolCategorySelected" />
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+            <!-- 按键按下加深层：按下瞬间就可见，不等待 60ms 动画出帧；
+                 Win8+ 保留原有下沉动画，Win7 启动时替换为更深的半透明黑以替代动画。 -->
+            <SolidColorBrush x:Key="KeyPressOverlayBrush" Color="#1F000000" />
+            <!-- Win8+ 按下瞬间键面透明度（配合下沉动画）；Win7 置 1.0，避免淡化键面、只做加深。 -->
+            <sys:Double x:Key="KeyPressBdOpacity">0.78</sys:Double>
 
             <!-- 细滚动条：8px 浅灰轨道 + 3px 居中细滑块、无上下箭头，贴近 Windows 系统设置页的窄条观感。 -->
             <ControlTemplate x:Key="ThinScrollBarVertical" TargetType="ScrollBar">

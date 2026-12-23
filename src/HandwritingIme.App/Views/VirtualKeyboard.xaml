@@ -60,7 +60,6 @@
                                     BorderThickness="{TemplateBinding BorderThickness}"
                                     CornerRadius="{DynamicResource SkinKeyCorner}"
                                     Margin="{DynamicResource SkinKeyFaceMargin}"
-                                    Padding="{TemplateBinding Padding}"
                                     SnapsToDevicePixels="True">
                                 <Grid>
                                     <!-- 贴图键帽：素材自带侧壁/顶面/光影，盖住键面渐变；老皮肤资源缺失时透明，外观不变。 -->
@@ -73,8 +72,18 @@
                                     <Border Background="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.TintBrush)}"
                                             CornerRadius="{DynamicResource SkinKeyCorner}"
                                             SnapsToDevicePixels="True" />
-                                    <ContentPresenter HorizontalAlignment="Center"
-                                                      VerticalAlignment="Center" />
+                                    <!-- Win7 按下即时加深层：平时折叠；画刷默认透明（Win8+ 保持原动画），
+                                         Win7 启动时替换为半透明黑，不依赖 Storyboard 出帧。 -->
+                                    <Border x:Name="PressOverlay"
+                                            Background="{DynamicResource KeyPressOverlayBrush}"
+                                            CornerRadius="{DynamicResource SkinKeyCorner}"
+                                            Visibility="Collapsed"
+                                            IsHitTestVisible="False"
+                                            SnapsToDevicePixels="True" />
+                                    <Border Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center" />
+                                    </Border>
                                 </Grid>
                             </Border>
                         </Grid>
@@ -83,6 +92,9 @@
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
+                                <!-- Win7 软件渲染下短 Storyboard 可能来不及出帧，
+                                     即时压暗键面保证按下瞬间一定有可见反馈（Transform 不能作为 Setter 目标）。 -->
+                                <Setter TargetName="Bd" Property="Opacity" Value="{DynamicResource KeyPressBdOpacity}" />
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -115,6 +127,7 @@
                         <!-- 触摸按下：触摸事件不提升为鼠标，IsPressed 不置位，
                              由窗口触摸逻辑手动设置 IsTouchPressed 驱动同一套下沉动画。 -->
                         <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="{DynamicResource KeyPressBdOpacity}" />
                             <Trigger.EnterActions>
                                 <BeginStoryboard>
                                     <Storyboard>
@@ -141,10 +154,17 @@
                                         <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
                                                          To="1" Duration="0:0:0.14" />
                                     </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <!-- Win7 按下加深：蒙层画刷仅在 Win7 为非透明，Win8+ 无视觉变化。 -->
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="controls:KeyCapAssist.IsTouchPressed" Value="True">
+                                <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

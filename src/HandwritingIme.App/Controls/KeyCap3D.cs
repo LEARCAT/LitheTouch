@@ -41,7 +41,8 @@ namespace HandwritingIme.App.Controls
         /// <summary>
         /// 触摸按下态：触摸事件被窗口 PreviewTouchUp 拦截后不会提升为鼠标事件，
         /// Button.IsPressed 因此不置位、基于 IsPressed 的按压动画在触摸屏不生效。
-        /// 由窗口触摸逻辑在按下 / 抬起时手动设置本属性，驱动键帽下沉动画。
+        /// 由窗口触摸逻辑在按下 / 抬起时手动设置本属性，驱动键帽按下反馈
+        /// （Win8+ 下沉动画 / Win7 即时加深色）。
         /// </summary>
         public static readonly DependencyProperty IsTouchPressedProperty =
             DependencyProperty.RegisterAttached(

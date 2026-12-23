@@ -2,6 +2,7 @@
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Input;
 using System.Windows.Threading;
 using HandwritingIme.App.Interop;
 using HandwritingIme.App.Recognizers;
@@ -79,6 +80,10 @@ public partial class App : Application
         {
             base.OnStartup(e);
 
+            // Win7 软件渲染下 60ms 键帽下沉动画无法稳定出帧，改用即时加深色反馈；
+            // Win8+ 保持 KeyPressOverlayBrush 透明，沿用原有下沉动画，外观与交互不变。
+            ConfigureWin7PressFeedback();
+
             // 更新助手模式：只等待旧进程退出、静默安装、拉起新版，不初始化输入法。
             if (e.Args.Length > 0 && string.Equals(e.Args[0], "--apply-update", StringComparison.OrdinalIgnoreCase))
             {
@@ -107,8 +112,70 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Win7（6.1）按下态用即时加深蒙层替代短 Storyboard；画刷在窗口创建前替换，
+    /// 后续所有键帽模板通过 DynamicResource 读取，无需按系统维护两套模板。
+    /// </summary>
+    private void ConfigureWin7PressFeedback()
+    {
+        var version = Environment.OSVersion.Version;
+        if (version.Major != 6 || version.Minor != 1)
+        {
+            return;
+        }
+
+        var brush = new System.Windows.Media.SolidColorBrush(
+            System.Windows.Media.Color.FromArgb(0x40, 0x00, 0x00, 0x00));
+        brush.Freeze();
+        Resources["KeyPressOverlayBrush"] = brush;
+        Resources["KeyPressBdOpacity"] = 1.0;
+    }
+
+    private static long _lastTouchAt;
+
+    /// <summary>
+    /// 触摸时隐藏手型光标与 ToolTip：全局 Button 样式设了 Cursor="Hand"，
+    /// 触摸时 Windows 会显示手型指针并弹出「关闭」等气泡，观感像「点不动」。
+    /// 用窗口级 Cursor=None 覆盖子元素，鼠标活动后恢复默认样式。
+    /// </summary>
+    private static void RegisterTouchCursorSuppression()
+    {
+        // 类处理器只用于隐藏触摸时的手型光标；即使注册失败也绝不能阻断应用启动。
+        try
+        {
+        EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewTouchDownEvent,
+            new EventHandler<TouchEventArgs>((sender, _) =>
+            {
+                if (sender is Window window)
+                {
+                    Volatile.Write(ref _lastTouchAt, NmCompat.TickCount64);
+                    window.Cursor = System.Windows.Input.Cursors.None;
+                    System.Windows.Controls.ToolTipService.SetIsEnabled(window, false);
+                }
+            }));
+
+        EventManager.RegisterClassHandler(typeof(Window), UIElement.MouseMoveEvent,
+            new MouseEventHandler((sender, e) =>
+            {
+                if (sender is Window window && window.Cursor == System.Windows.Input.Cursors.None
+                    && NmCompat.TickCount64 - Volatile.Read(ref _lastTouchAt) > 400
+                    && e.StylusDevice is null)
+                {
+                    window.Cursor = null;
+                    System.Windows.Controls.ToolTipService.SetIsEnabled(window, true);
+                }
+            }));
+        }
+        catch (ArgumentException)
+        {
+            // 不同 WPF 版本的 RoutedEvent 委托类型可能有差异，忽略即可，不影响主流程。
+        }
+    }
+
     private void InitializeApplication()
     {
+        RegisterTouchCursorSuppression();
+
         _singleInstanceMutex = new Mutex(true, MutexName, out var createdNew);
         if (!createdNew)
         {

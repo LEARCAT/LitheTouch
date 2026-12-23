@@ -134,7 +134,31 @@ internal static class WindowInterop
         }
         catch (Exception)
         {
-            // shcore 不可用（极老系统）时按 100% 处理。
+            // shcore 在 Win7 不可用，落到下面的 GDI 系统 DPI 回退。
+        }
+
+        try
+        {
+            var hdc = NativeMethods.GetDC(IntPtr.Zero);
+            if (hdc != IntPtr.Zero)
+            {
+                try
+                {
+                    var dpiX = NativeMethods.GetDeviceCaps(hdc, NativeMethods.LOGPIXELSX);
+                    if (dpiX > 0)
+                    {
+                        return dpiX / 96.0;
+                    }
+                }
+                finally
+                {
+                    NativeMethods.ReleaseDC(IntPtr.Zero, hdc);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 取不到系统 DPI 时按 100% 处理。
         }
 
         return 1.0;
