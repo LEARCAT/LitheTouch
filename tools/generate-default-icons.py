@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""生成 LitheTouch「钢笔」图标：悬浮球 PNG、托盘多尺寸 ICO 与软件主图标 app.ico。
+"""生成 LitheTouch「默认」图标：悬浮球 PNG、托盘多尺寸 ICO 与软件主图标 app.ico。
 
-源图为 tools/fountainpen-source.png（用户提供的「轻格手写图标.png」）：
-普鲁士蓝圆角方底 #003153 + 白色钢笔笔尖与笔迹，四角透明。
-按 IconTone 的 12 种主题色替换底色、白色笔身保持白色，生成不同配色版本；
+源图为 tools/default-source.png（用户提供的 LitheTouch_logo.png）：
+普鲁士蓝圆角方底 #003153 + 白色手写笔触，四角透明。
+按 IconTone 的 13 种主题色替换底色、白色笔触保持白色，生成不同配色版本；
 app.ico 保留源图原色，用作软件 / 安装包主图标。
 
 原有「手写笔」图案（generate-app-icons.py）完全保留，不覆盖其资源。
 
-用法：python tools/generate-fountainpen-icons.py
-输出：src/HandwritingIme.App/Assets/icons/tone-*-floating-fountainpen.png
-      src/HandwritingIme.App/Assets/icons/tone-*-fountainpen-tray.ico
+用法：python tools/generate-default-icons.py
+输出：src/HandwritingIme.App/Assets/icons/tone-*-floating-default.png
+      src/HandwritingIme.App/Assets/icons/tone-*-default-tray.ico
       src/HandwritingIme.App/Assets/app.ico（及 Assets/icons/app.ico）
 """
 
@@ -21,7 +21,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = Path(__file__).resolve().parent / "fountainpen-source.png"
+SRC = Path(__file__).resolve().parent / "default-source.png"
 OUT = ROOT / "src" / "HandwritingIme.App" / "Assets" / "icons"
 ASSETS = OUT.parent
 
@@ -47,12 +47,11 @@ FLOATING_SIZE = 256
 ICO_SIZES = [16, 24, 32, 48, 64, 256]
 SOURCE_BG = (0, 49, 83)  # 普鲁士蓝 #003153
 BG_LUM = 0.299 * SOURCE_BG[0] + 0.587 * SOURCE_BG[1] + 0.114 * SOURCE_BG[2]
-WHITE = (255, 255, 255)
 
 
 def _load_source() -> Image.Image:
     if not SRC.exists():
-        raise FileNotFoundError(f"缺少钢笔图标源文件：{SRC}")
+        raise FileNotFoundError(f"缺少默认图标源文件：{SRC}")
     image = Image.open(SRC).convert("RGBA")
     if image.size != (BASE_SIZE, BASE_SIZE):
         image = image.resize((BASE_SIZE, BASE_SIZE), Image.Resampling.LANCZOS)
@@ -60,7 +59,7 @@ def _load_source() -> Image.Image:
 
 
 def _tinted_base(source: Image.Image, color: tuple[int, int, int]) -> Image.Image:
-    """替换底色、保留白色钢笔与 alpha 抗锯齿边缘。"""
+    """替换底色、保留白色笔触与 alpha 抗锯齿边缘。"""
     r, g, b = color
     luminance = r * 0.299 + g * 0.587 + b * 0.114
     if luminance > 165:
@@ -109,9 +108,9 @@ def main() -> None:
 
     for tone, color in TONES.items():
         base = _tinted_base(source, color)
-        _scaled(base, FLOATING_SIZE).save(OUT / f"tone-{tone}-floating-fountainpen.png")
-        _save_ico(base, OUT / f"tone-{tone}-fountainpen-tray.ico")
-        print(f"generated tone-{tone}: floating-fountainpen PNG + fountainpen-tray ICO")
+        _scaled(base, FLOATING_SIZE).save(OUT / f"tone-{tone}-floating-default.png")
+        _save_ico(base, OUT / f"tone-{tone}-default-tray.ico")
+        print(f"generated tone-{tone}: floating-default PNG + default-tray ICO")
 
     # 软件 / 安装包主图标保留源图原色（普鲁士蓝 #003153），不随主题配色变化。
     app = _tinted_base(source, SOURCE_BG)

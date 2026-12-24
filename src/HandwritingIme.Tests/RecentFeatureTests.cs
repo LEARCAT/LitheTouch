@@ -80,18 +80,18 @@ public class RecentFeatureTests
         Assert.Equal(FloatingBallIcon.MouseVivid, vivid.FloatingBallIcon);
         Assert.Equal(FloatingBallIcon.MouseVivid, vivid.Clone().FloatingBallIcon);
 
-        // 新默认「钢笔」图案同样能持久化。
-        var fountain = new AppSettings { FloatingBallIcon = FloatingBallIcon.FountainPen }.Normalize();
-        Assert.Equal(FloatingBallIcon.FountainPen, fountain.FloatingBallIcon);
-        Assert.Equal(FloatingBallIcon.FountainPen, fountain.Clone().FloatingBallIcon);
+        // 新默认图案同样能持久化。
+        var fountain = new AppSettings { FloatingBallIcon = FloatingBallIcon.Default }.Normalize();
+        Assert.Equal(FloatingBallIcon.Default, fountain.FloatingBallIcon);
+        Assert.Equal(FloatingBallIcon.Default, fountain.Clone().FloatingBallIcon);
 
         // 原默认「手写笔」样式保留且可持久化。
         var pen = new AppSettings { FloatingBallIcon = FloatingBallIcon.Pen }.Normalize();
         Assert.Equal(FloatingBallIcon.Pen, pen.FloatingBallIcon);
 
-        // 损坏枚举值回退到默认钢笔。
+        // 损坏枚举值回退到默认图案。
         var broken = new AppSettings { FloatingBallIcon = (FloatingBallIcon)99 }.Normalize();
-        Assert.Equal(FloatingBallIcon.FountainPen, broken.FloatingBallIcon);
+        Assert.Equal(FloatingBallIcon.Default, broken.FloatingBallIcon);
     }
 
     [Theory]

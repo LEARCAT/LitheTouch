@@ -17,26 +17,29 @@ internal static class NativeMethods
 
     public const int WmHotkey = 0x0312;
     public const int WmMouseActivate = 0x0021;
-    public const int MaNoActivate = 3;
     public const uint WmGetText = 0x000D;
     public const uint WmGetTextLength = 0x000E;
-    public const uint SmtoAbortIfHung = 0x0002;
+    public const int MaNoActivate = 3;
 
-    public const uint ModAlt = 0x0001;
-    public const uint ModControl = 0x0002;
-    public const uint ModShift = 0x0004;
-    public const uint ModWin = 0x0008;
+    // WM_GETDLGCODE：向窗口查询它希望接收哪些输入，用于识别自绘输入框。
+    public const uint WmGetDlgCode = 0x0087;
+    public const uint SmtoAbortIfHung = 0x0002;
+    public const int DlgcWantChars = 0x0080;
+    public const int DlgcHasSetSel = 0x0008;
+    public const int DlgcWantAllKeys = 0x0004;
+
+    // 系统光标：IDC_IBEAM 是鼠标停在可编辑文本上的形状。多文式"进程内即时
+    // 感知"的外部等价物——GetCursorInfo 0.01ms 即可读出，绕开昂贵的 UIA。
+    public const int IdcIBeam = 32513;
+
     public const uint ModNoRepeat = 0x4000;
 
     public const int ErrorHotkeyAlreadyRegistered = 1409;
 
     public const uint SwpNoSize = 0x0001;
     public const uint SwpNoMove = 0x0002;
-    public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
-
-    public const int SwShowNoActivate = 4;
 
     public const uint KeyeventfKeyUp = 0x0002;
     public const uint KeyeventfUnicode = 0x0004;
@@ -59,11 +62,8 @@ internal static class NativeMethods
     public const uint TokenQuery = 0x0008;
     public const int TokenElevationClass = 20;
 
-    public static readonly IntPtr HwndTop = IntPtr.Zero;
     public static readonly IntPtr HwndTopmost = new(-1);
-    public static readonly IntPtr HwndNotopmost = new(-2);
     public static readonly IntPtr HwndMessage = new(-3);
-    public static readonly IntPtr HwndBottom = new(1);
 
     // ---------- 结构体 ----------
     [StructLayout(LayoutKind.Sequential)]
@@ -80,6 +80,15 @@ internal static class NativeMethods
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CURSORINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public IntPtr hCursor;
+        public POINT ptScreenPos;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -202,6 +211,9 @@ internal static class NativeMethods
     public static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
+    public static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
     [DllImport("user32.dll")]
@@ -240,57 +252,19 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
 
+    /// <summary>取主屏物理像素尺寸（与 GetWindowRect 同坐标系，避免高 DPI 下的 DIP 换算误差）。</summary>
     [DllImport("user32.dll")]
-    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    // ---------- shcore（Win8.1+） ----------
-    [DllImport("shcore.dll")]
-    public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-
-    // ---------- gdi32 / user32（Win7 系统 DPI 回退） ----------
-    public const int LOGPIXELSX = 88;
-
-    [DllImport("gdi32.dll")]
-    public static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
-
-    [DllImport("user32.dll")]
-    public static extern IntPtr GetDC(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-    // ---------- kernel32 / advapi32 ----------
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool CloseHandle(IntPtr hObject);
-
-    [DllImport("kernel32.dll")]
-    public static extern IntPtr GetCurrentProcess();
-
-    [DllImport("kernel32.dll")]
-    public static extern uint GetCurrentProcessId();
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    public static extern bool GetTokenInformation(
-        IntPtr tokenHandle,
-        int tokenInformationClass,
-        ref TOKEN_ELEVATION tokenInformation,
-        int tokenInformationLength,
-        out int returnLength);
+    public static extern int GetSystemMetrics(int nIndex);
 
     [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SendMessageTimeout(
+    public static extern IntPtr SendMessageTimeout(
         IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam,
         uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
 
+    /// <summary>
+    /// 带超时的 WM_GETTEXT：读取标准 Win32 编辑控件文本。自绘控件（Qt/Chromium/AWT）
+    /// 不会响应，返回空，调用方据此跳过读回验证——不会卡 UI。
+    /// </summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "SendMessageTimeoutW")]
     private static extern IntPtr SendMessageTimeoutText(
         IntPtr hWnd, uint Msg, UIntPtr wParam, System.Text.StringBuilder lParam,
@@ -334,4 +308,56 @@ internal static class NativeMethods
             return string.Empty;
         }
     }
+
+    // ---------- shcore（Win8.1+） ----------
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    // ---------- gdi32 / user32（Win7 系统 DPI 回退） ----------
+    public const int LOGPIXELSX = 88;
+
+    [DllImport("gdi32.dll")]
+    public static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    // ---------- kernel32 / advapi32 ----------
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool CloseHandle(IntPtr hObject);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    public static extern uint GetCurrentProcessId();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    public static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    public static extern bool GetTokenInformation(
+        IntPtr tokenHandle,
+        int tokenInformationClass,
+        ref TOKEN_ELEVATION tokenInformation,
+        int tokenInformationLength,
+        out int returnLength);
 }

@@ -378,8 +378,7 @@ public partial class SettingsViewModel : ObservableObject
     /// 内部 <see cref="FloatingBallOpacity"/> 保存的是不透明度，两者互为补数。
     /// </summary>
     /// <summary>Win7 分层窗口半透明会出现棋盘格 / 分块伪影，仅 Win8+ 开放透明度滑块。</summary>
-    public bool IsTransparencySupported =>
-        !(Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1);
+    public bool IsTransparencySupported => !OsCompat.IsWin7;
 
     public string TransparencyHint => IsTransparencySupported
         ? "0% 为完全不透明，向右越透明"
@@ -596,7 +595,7 @@ public partial class SettingsViewModel : ObservableObject
         }
 
         var updated = BuildSettings();
-        // 视觉类仅未授权时降级：仅默认配色 + 轻格经典可保存（社区版固定钢笔图案）；
+        // 视觉类仅未授权时降级：仅默认配色 + 轻格经典可保存（社区版固定默认图案）；
         // 第三方后端仅旗舰版可用（社区版恒为 false）。
         var visualDowngraded = !IsActivated && (
             KeyStyle != KeyStyle.Classic

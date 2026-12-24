@@ -17,34 +17,34 @@ internal static class IconThemeService
 {
     /// <summary>
     /// 悬浮球 PNG 的 pack URI（相对程序集根）。
-    /// 图案由 <paramref name="icon"/> 决定：钢笔（默认，白色钢笔笔尖与笔迹）与
-    /// 手写笔（原默认白色笔剪影）各为独立的 PNG 系列，共用同一套 IconTone 配色；
+    /// 图案由 <paramref name="icon"/> 决定：默认（普鲁士蓝圆角底 + 白色手写笔触）与
+    /// 手写笔（白色笔剪影）各为独立的 PNG 系列，共用同一套 IconTone 配色；
     /// 外形（圆 / 圆角方）仍由窗口裁剪实现。
     /// </summary>
     public static string FloatingResourcePath(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round,
-        FloatingBallIcon icon = FloatingBallIcon.FountainPen)
+        FloatingBallIcon icon = FloatingBallIcon.Default)
     {
         var suffix = icon switch
         {
-            FloatingBallIcon.FountainPen => "-fountainpen",
+            FloatingBallIcon.Default => "-default",
             _ => (shape == FloatingBallShape.Square ? "-square" : string.Empty),
         };
         return $"Assets/icons/{FileName(tone)}-floating{suffix}.png";
     }
 
     /// <summary>
-    /// 托盘 ICO 的内嵌资源逻辑名：钢笔（默认）用钢笔托盘，
+    /// 托盘 ICO 的内嵌资源逻辑名：默认图案用默认托盘，
     /// 选「手写笔」时回到原手写笔托盘 ICO；配色仍由 <paramref name="tone"/> 统一驱动。
     /// </summary>
-    public static string TrayResourceName(IconTone tone, FloatingBallIcon icon = FloatingBallIcon.FountainPen)
+    public static string TrayResourceName(IconTone tone, FloatingBallIcon icon = FloatingBallIcon.Default)
         => icon == FloatingBallIcon.Pen
             ? $"HandwritingIme.Assets.icons.{FileName(tone)}-tray.ico"
-            : $"HandwritingIme.Assets.icons.{FileName(tone)}-fountainpen-tray.ico";
+            : $"HandwritingIme.Assets.icons.{FileName(tone)}-default-tray.ico";
 
     /// <summary>创建悬浮球用的 ImageSource；失败返回 null，由调用方保留原图标。</summary>
     /// <summary>创建悬浮球用 ImageSource；displayPixels 为目标物理像素，按它解码避免放大锯齿。</summary>
     public static ImageSource? TryCreateFloatingImage(IconTone tone, FloatingBallShape shape = FloatingBallShape.Round,
-        FloatingBallIcon icon = FloatingBallIcon.FountainPen, int displayPixels = 0)
+        FloatingBallIcon icon = FloatingBallIcon.Default, int displayPixels = 0)
     {
         try
         {
@@ -70,7 +70,7 @@ internal static class IconThemeService
     }
 
     /// <summary>读取托盘 ICO 的字节；失败返回 null。</summary>
-    public static byte[]? TryReadTrayBytes(IconTone tone, FloatingBallIcon icon = FloatingBallIcon.FountainPen)
+    public static byte[]? TryReadTrayBytes(IconTone tone, FloatingBallIcon icon = FloatingBallIcon.Default)
     {
         var name = TrayResourceName(tone, icon);
         using var stream = typeof(IconThemeService).GetTypeInfo().Assembly.GetManifestResourceStream(name);

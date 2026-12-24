@@ -259,3 +259,17 @@ namespace System.Collections.Generic
         }
     }
 }
+
+/// <summary>
+/// 集中系统版本判断：Win7(6.1) 软件渲染、分层窗口半透明伪影与 shcore.dll 缺失等
+/// 兼容分支统一走这里，避免各窗口各写一份 OSVersion 判断或靠异常探测系统能力。
+/// app.manifest 已声明 supportedOS，Win7 稳定返回 6.1，Win8+ 返回 6.2/6.3/10.0。
+/// </summary>
+internal static class OsCompat
+{
+    /// <summary>是否为 Windows 7（NT 6.1）。</summary>
+    public static bool IsWin7 => Environment.OSVersion.Version is { Major: 6, Minor: 1 };
+
+    /// <summary>是否支持 shcore.dll 的 GetDpiForMonitor（Win8.1 / NT 6.3 起提供）。</summary>
+    public static bool HasShcoreDpi => Environment.OSVersion.Version >= new Version(6, 3);
+}

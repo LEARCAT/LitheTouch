@@ -23,7 +23,7 @@ internal static class TrayIconProvider
     /// 任何失败都返回 null + 原因，绝不抛出：调用方据此静默跳过托盘。
     /// </summary>
     public static Icon? TryLoad(int preferredSize, out string? error, IconTone tone = IconTone.Blue,
-        FloatingBallIcon iconStyle = FloatingBallIcon.FountainPen)
+        FloatingBallIcon iconStyle = FloatingBallIcon.Default)
     {
         error = null;
 

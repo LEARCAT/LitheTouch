@@ -121,20 +121,25 @@ internal static class WindowInterop
     /// <summary>光标所在显示器的缩放比例（1.0 = 100%）。</summary>
     public static double GetScaleFactorAt(int x, int y)
     {
-        try
+        // Win7 / Win8 没有 shcore.GetDpiForMonitor，先判系统版本再调用，
+        // 避免每次取 DPI 都触发一次 DllNotFoundException 的异常开销。
+        if (OsCompat.HasShcoreDpi)
         {
-            var point = new NativeMethods.POINT { X = x, Y = y };
-            var monitor = NativeMethods.MonitorFromPoint(point, NativeMethods.MonitorDefaultToNearest);
-            if (monitor != IntPtr.Zero &&
-                NativeMethods.GetDpiForMonitor(monitor, NativeMethods.MdtEffectiveDpi, out var dpiX, out _) == 0 &&
-                dpiX > 0)
+            try
             {
-                return dpiX / 96.0;
+                var point = new NativeMethods.POINT { X = x, Y = y };
+                var monitor = NativeMethods.MonitorFromPoint(point, NativeMethods.MonitorDefaultToNearest);
+                if (monitor != IntPtr.Zero &&
+                    NativeMethods.GetDpiForMonitor(monitor, NativeMethods.MdtEffectiveDpi, out var dpiX, out _) == 0 &&
+                    dpiX > 0)
+                {
+                    return dpiX / 96.0;
+                }
             }
-        }
-        catch (Exception)
-        {
-            // shcore 在 Win7 不可用，落到下面的 GDI 系统 DPI 回退。
+            catch (Exception)
+            {
+                // shcore 调用失败时落到下面的 GDI 系统 DPI 回退。
+            }
         }
 
         try
@@ -228,6 +233,26 @@ internal static class WindowInterop
         catch (Exception)
         {
             return false;
+        }
+    }
+
+    /// <summary>窗口类名（如 SunAwtFrame / Chrome_WidgetWin_1），用于识别自绘 / Java AWT 目标。</summary>
+    public static string GetWindowClass(IntPtr handle)
+    {
+        if (!IsWindow(handle))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var buffer = new StringBuilder(256);
+            NativeMethods.GetClassName(handle, buffer, buffer.Capacity);
+            return buffer.ToString();
+        }
+        catch (Exception)
+        {
+            return string.Empty;
         }
     }
 

@@ -13,7 +13,7 @@ public enum ThemeMode
 }
 
 /// <summary>
-/// 悬浮球 / 托盘图标配色：默认（钢笔原图普鲁士蓝 #003153，免费）及
+/// 悬浮球 / 托盘图标配色：默认（普鲁士蓝 #003153，免费）及
 /// 取自轻格分窗 LitheZones 的 11 种主题强调色 + 墨黑
 /// （https://gitee.com/learcat/lithezones，share/panel.py ACCENTS）。
 /// 枚举成员名保留旧版以保证 settings.json 中的名称继续有效；
@@ -33,7 +33,7 @@ public enum IconTone
     Gold = 9,      // 琥珀 #B7791F
     Gray = 10,     // 石墨 #5B6573
     InkBlack = 11, // 墨黑：安装图标同款近黑深石墨 + 对角光泽（新增配色）
-    Default = 12,  // 默认：普鲁士蓝 #003153（钢笔原图原色，免费）
+    Default = 12,  // 默认：普鲁士蓝 #003153（默认 logo 原色，免费）
 }
 
 /// <summary>悬浮球外形：圆形 / 圆角方形。托盘图标始终保持圆角方形。</summary>
@@ -44,9 +44,9 @@ public enum FloatingBallShape
 }
 
 /// <summary>
-/// 悬浮球图案：钢笔（默认，白色钢笔笔尖与笔迹）/ 手写笔（原默认白色笔剪影）/
+/// 悬浮球图案：默认（普鲁士蓝圆角底 + 白色手写笔触）/ 手写笔（白色笔剪影）/
 /// 深灰鼠标（圆底近黑）/ 多彩鼠标（圆底鲜明跟随主题色）。
-/// 钢笔与手写笔同时驱动悬浮球与托盘；鼠标图案仅影响悬浮球，托盘保持当前钢笔/手写笔图案。
+/// 默认与手写笔同时驱动悬浮球与托盘；鼠标图案仅影响悬浮球，托盘保持当前默认/手写笔图案。
 /// 配色统一由 IconTone 控制。
 /// </summary>
 public enum FloatingBallIcon
@@ -54,7 +54,7 @@ public enum FloatingBallIcon
     Pen = 0,
     Mouse = 1,
     MouseVivid = 2,
-    FountainPen = 3,
+    Default = 3,
 }
 
 /// <summary>虚拟键盘 / 手写侧栏的键帽造型风格。</summary>
@@ -235,8 +235,8 @@ public sealed class AppSettings
     /// <summary>悬浮球外形：圆形（默认）/ 圆角方形。</summary>
     public FloatingBallShape FloatingBallShape { get; set; } = FloatingBallShape.Round;
 
-    /// <summary>悬浮球与托盘图案：钢笔（默认）/ 手写笔（原默认）/ 鼠标（仅悬浮球）。</summary>
-    public FloatingBallIcon FloatingBallIcon { get; set; } = FloatingBallIcon.FountainPen;
+    /// <summary>悬浮球与托盘图案：默认 / 手写笔 / 鼠标（仅悬浮球）。</summary>
+    public FloatingBallIcon FloatingBallIcon { get; set; } = FloatingBallIcon.Default;
 
     /// <summary>是否显示系统托盘图标；关闭后仍可用热键 / 悬浮球。</summary>
     public bool ShowTrayIcon { get; set; } = true;
@@ -327,7 +327,7 @@ public sealed class AppSettings
         var hookMode = NmCompat.IsDefined(HookMode) ? HookMode : Services.KeyboardHookMode.Minimal;
         var ballEdge = NmCompat.IsDefined(FloatingBallEdge) ? FloatingBallEdge : BallDockEdge.None;
         var ballShape = NmCompat.IsDefined(FloatingBallShape) ? FloatingBallShape : FloatingBallShape.Round;
-        var ballIcon = NmCompat.IsDefined(FloatingBallIcon) ? FloatingBallIcon : FloatingBallIcon.FountainPen;
+        var ballIcon = NmCompat.IsDefined(FloatingBallIcon) ? FloatingBallIcon : FloatingBallIcon.Default;
 
         return new AppSettings
         {
@@ -415,7 +415,7 @@ public sealed class AppSettings
         {
             KeyStyle = KeyStyle.Classic;
             IconTone = IconTone.Default;
-            FloatingBallIcon = FloatingBallIcon.FountainPen;
+            FloatingBallIcon = FloatingBallIcon.Default;
         }
 
         if (!canUseThirdPartyBackends)

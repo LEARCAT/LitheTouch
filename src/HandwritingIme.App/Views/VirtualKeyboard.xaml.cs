@@ -113,16 +113,37 @@ public partial class VirtualKeyboard : UserControl
         }
     }
 
-    /// <summary>重建整块键盘（布局 / 档位 / Shift / 分页变化时调用）。</summary>
+    /// <summary>同一 UI 帧内已有重建排队时不再重复入队。</summary>
+    private bool _rebuildPending;
+
+    /// <summary>
+    /// 重建整块键盘（布局 / 档位 / Shift / 分页变化时调用）。
+    /// 模式切换会连续改变 InputMode / KeyboardFace / ShowsKeyboard 并引起窗口尺寸变化，
+    /// 若每次都同步重建 60 多个按钮会造成明显卡顿；这里合并到同一 UI 帧只重建一次，
+    /// 在渲染前完成，最终键帽布局与外观完全一致。
+    /// </summary>
     public void Rebuild()
     {
         // 拉伸面板期间挂起：只记一笔，松手后 ResumeRebuild 统一重排一次，
         // 避免拖动每一帧都 Clear + 重建几十个按钮造成卡顿。窗口宽高仍由 HeightChanged 直接同步。
-        if (SuspendRebuild)
+        if (SuspendRebuild || _rebuildPending)
         {
             return;
         }
 
+        _rebuildPending = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _rebuildPending = false;
+            if (!SuspendRebuild)
+            {
+                RebuildCore();
+            }
+        }));
+    }
+
+    private void RebuildCore()
+    {
         RowsHost.Children.Clear();
 
         // 键盘被折叠（或手写模式）时不必构建按键。

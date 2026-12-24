@@ -149,7 +149,7 @@ public partial class FloatingBallWindow : Window
             // 窗口尚未挂到 PresentationSource 时 GetDpi 不可用，按 100% 处理。
         }
         var displayPixels = (int)Math.Ceiling(CurrentSize * dpi);
-        var image = IconThemeService.TryCreateFloatingImage(tone, shape, FloatingBallIcon.FountainPen, displayPixels);
+        var image = IconThemeService.TryCreateFloatingImage(tone, shape, FloatingBallIcon.Default, displayPixels);
         if (image is null)
         {
             BallImage.Source = null;
@@ -182,7 +182,7 @@ public partial class FloatingBallWindow : Window
         BallImage.Width = size;
         BallImage.Height = size;
         // Win7 下 WPF 半透明分层窗口会出现棋盘格 / 分块伪影，强制完全不透明。
-        BallRoot.Opacity = IsWindows7 ? 1.0 : NmCompat.Clamp(opacity, 0.0, 1.0);
+        BallRoot.Opacity = OsCompat.IsWin7 ? 1.0 : NmCompat.Clamp(opacity, 0.0, 1.0);
 
         // 外形 / 尺寸变化都按新的目标物理像素重新解码图标，避免缩放后锯齿。
         if ((shapeChanged || sizeChanged) && IsInitialized)
@@ -193,10 +193,6 @@ public partial class FloatingBallWindow : Window
     }
 
     private IconTone _lastTone = IconTone.Blue;
-
-    /// <summary>Windows 7（NT 6.1）：分层窗口半透明渲染有棋盘格伪影，需固定不透明。</summary>
-    private static bool IsWindows7 =>
-        Environment.OSVersion.Version.Major == 6 && Environment.OSVersion.Version.Minor == 1;
 
     private void OnBallMouseDown(object sender, MouseButtonEventArgs e)
     {

@@ -4,7 +4,7 @@ using System.Windows.Media;
 
 namespace HandwritingIme.App.Services;
 
-/// <summary>Lucide 开源图标的 WPF Geometry 表示，统一按 24×24 描边渲染。</summary>
+/// <summary>Lucide 开源图标的 WPF Geometry 表示，统一按 24×24 描边渲染（仅保留实际使用的图标）。</summary>
 public static class AppIcons
 {
     public static readonly Geometry Settings = Geometry.Parse("M0,0 M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915 M9.0,12.0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0 Z");
@@ -25,44 +25,29 @@ public static class AppIcons
     public static readonly Geometry Numbers = Geometry.Parse("M4,9 L20,9 M4,15 L20,15 M10,3 L8,21 M16,3 L14,21");
     // 计算器：lucide calculator，24 网格居中（M0,0 / M24,24 锚点保证 Bounds 0..24）。
     public static readonly Geometry Calculator = Geometry.Parse("M0,0 M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M0,0 M8 6h8v3H8z M0,0 M8 13h.01 M0,0 M12 13h.01 M0,0 M16 13h.01 M0,0 M8 17h.01 M0,0 M12 17h.01 M0,0 M16 17h.01 M24,24");
-    public static readonly Geometry ChevronLeft = Geometry.Parse("M0,0 m15 18-6-6 6-6");
-    public static readonly Geometry ChevronRight = Geometry.Parse("M0,0 m9 18 6-6-6-6");
-    public static readonly Geometry ChevronDown = Geometry.Parse("M0,0 m6 9 6 6 6-6");
-    public static readonly Geometry ChevronsLeft = Geometry.Parse("M0,0 m11 17-5-5 5-5 M0,0 m18 17-5-5 5-5");
+    // 补齐 M24,24 右下锚点，让 Bounds 严格为 0..24；否则 M0,0 单锚点会把 Bounds
+    // 压成 0..15，Uniform 塞进正方形键帽时图标明显偏左上（键盘翻页箭头）。
+    public static readonly Geometry ChevronLeft = Geometry.Parse("M0,0 m15 18-6-6 6-6 M24,24");
+    public static readonly Geometry ChevronRight = Geometry.Parse("M0,0 m9 18 6-6-6-6 M24,24");
     public static readonly Geometry ChevronsRight = Geometry.Parse("M0,0 m6 17 5-5-5-5 M0,0 m13 17 5-5-5-5");
-    public static readonly Geometry Backspace = Geometry.Parse("M0,0 M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M0,0 m12 9 6 6 M0,0 m18 9-6 6");
-    public static readonly Geometry Enter = Geometry.Parse("M0,0 M20 4v7a4 4 0 0 1-4 4H4 M0,0 m9 10-5 5 5 5");
-    public static readonly Geometry Space = Geometry.Parse("M0,0 M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1");
-    public static readonly Geometry Undo = Geometry.Parse("M0,0 M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M0,0 M3 3v5h5");
-    public static readonly Geometry Eraser = Geometry.Parse("M0,0 M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21 M0,0 m5.082 11.09 8.828 8.828");
+    // M0,0 + M24,24 双锚点把 Bounds 固定成 24×24 网格；单靠 M0,0 时 Bounds 只有
+    // 0..22×0..19，Uniform 缩放后图标在键帽里偏右下（用户反馈"图标没居中"）。
+    public static readonly Geometry Backspace = Geometry.Parse("M0,0 M10 5a2 2 0 0 0-1.344.519l-6.328 5.74a1 1 0 0 0 0 1.481l6.328 5.741A2 2 0 0 0 10 19h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2z M0,0 m12 9 6 6 M0,0 m18 9-6 6 M24,24");
+    public static readonly Geometry Enter = Geometry.Parse("M0,0 M20 4v7a4 4 0 0 1-4 4H4 M0,0 m9 10-5 5 5 5 M24,24");
     public static readonly Geometry Keyboard = Geometry.Parse("M0,0 M10 8h.01 M0,0 M12 12h.01 M0,0 M14 8h.01 M0,0 M16 12h.01 M0,0 M18 8h.01 M0,0 M6 8h.01 M0,0 M7 16h10 M0,0 M8 12h.01 M4.0,4.0 H20.0 Q22.0,4.0 22.0,6.0 V18.0 Q22.0,20.0 20.0,20.0 H4.0 Q2.0,20.0 2.0,18.0 V6.0 Q2.0,4.0 4.0,4.0 Z");
     public static readonly Geometry FloatingBall = Geometry.Parse("M0,0 M20.341 6.484A10 10 0 0 1 10.266 21.85 M0,0 M3.659 17.516A10 10 0 0 1 13.74 2.152 M9.0,12.0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0 Z M17.0,5.0 a2.0,2.0 0 1,0 4.0,0 a2.0,2.0 0 1,0 -4.0,0 Z M3.0,19.0 a2.0,2.0 0 1,0 4.0,0 a2.0,2.0 0 1,0 -4.0,0 Z");
     public static readonly Geometry AutoPopup = Geometry.Parse("M0,0 M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a.5.5 0 0 1 .471.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a.5.5 0 0 1-.472-.667z");
     public static readonly Geometry Palette = Geometry.Parse("M0,0 M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z M13.0,6.5 a0.5,0.5 0 1,0 1.0,0 a0.5,0.5 0 1,0 -1.0,0 Z M17.0,10.5 a0.5,0.5 0 1,0 1.0,0 a0.5,0.5 0 1,0 -1.0,0 Z M6.0,12.5 a0.5,0.5 0 1,0 1.0,0 a0.5,0.5 0 1,0 -1.0,0 Z M8.0,7.5 a0.5,0.5 0 1,0 1.0,0 a0.5,0.5 0 1,0 -1.0,0 Z");
-    public static readonly Geometry Toolbar = Geometry.Parse("M4.0,3.0 H20.0 Q21.0,3.0 21.0,4.0 V9.0 Q21.0,10.0 20.0,10.0 H4.0 Q3.0,10.0 3.0,9.0 V4.0 Q3.0,3.0 4.0,3.0 Z M4.0,14.0 H9.0 Q10.0,14.0 10.0,15.0 V20.0 Q10.0,21.0 9.0,21.0 H4.0 Q3.0,21.0 3.0,20.0 V15.0 Q3.0,14.0 4.0,14.0 Z M15.0,14.0 H20.0 Q21.0,14.0 21.0,15.0 V20.0 Q21.0,21.0 20.0,21.0 H15.0 Q14.0,21.0 14.0,20.0 V15.0 Q14.0,14.0 15.0,14.0 Z");
     public static readonly Geometry Advanced = Geometry.Parse("M0,0 M10 5H3 M0,0 M12 19H3 M0,0 M14 3v4 M0,0 M16 17v4 M0,0 M21 12h-9 M0,0 M21 19h-5 M0,0 M21 5h-7 M0,0 M8 10v4 M0,0 M8 12H3");
-    public static readonly Geometry Backup = Geometry.Parse("M0,0 M3 12a9 3 0 0 0 5 2.69 M0,0 M21 9.3V5 M0,0 M3 5v14a9 3 0 0 0 6.47 2.88 M0,0 M12 12v4h4 M0,0 M13 20a5 5 0 0 0 9-3 4.5 4.5 0 0 0-4.5-4.5c-1.33 0-2.54.54-3.41 1.41L12 16");
     public static readonly Geometry About = Geometry.Parse("M2.0,12.0 a10.0,10.0 0 1,0 20.0,0 a10.0,10.0 0 1,0 -20.0,0 Z M0,0 M12 16v-4 M0,0 M12 8h.01");
     public static readonly Geometry Mic = Geometry.Parse("M0,0 M12 19v3 M0,0 M19 10v2a7 7 0 0 1-14 0v-2 M12.0,2.0 H12.0 Q15.0,2.0 15.0,5.0 V12.0 Q15.0,15.0 12.0,15.0 H12.0 Q9.0,15.0 9.0,12.0 V5.0 Q9.0,2.0 12.0,2.0 Z");
-    public static readonly Geometry Sparkles = Geometry.Parse("M0,0 M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z M0,0 M20 2v4 M0,0 M22 4h-4 M2.0,20.0 a2.0,2.0 0 1,0 4.0,0 a2.0,2.0 0 1,0 -4.0,0 Z");
-    public static readonly Geometry Check = Geometry.Parse("M0,0 M20 6 9 17l-5-5");
     /// <summary>几何中心位于 12,12 的对勾，用于小尺寸徽章/按钮中严格居中。</summary>
     public static readonly Geometry CheckCentered = Geometry.Parse("M3,12 L9,18 L21,6");
     public static readonly Geometry FolderOpen = Geometry.Parse("M0,0 m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2");
     public static readonly Geometry Save = Geometry.Parse("M0,0 M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M0,0 M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7 M0,0 M7 3v4a1 1 0 0 0 1 1h7");
     public static readonly Geometry Languages = Geometry.Parse("M0,0 m5 8 6 6 M0,0 m4 14 6-6 2-3 M0,0 M2 5h12 M0,0 M7 2h1 M0,0 m22 22-5-10-5 10 M0,0 M14 18h6");
     public static readonly Geometry Pencil = Geometry.Parse("M0,0 M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z M0,0 m15 5 4 4");
-    public static readonly Geometry ScanText = Geometry.Parse("M0,0 M3 7V5a2 2 0 0 1 2-2h2 M0,0 M17 3h2a2 2 0 0 1 2 2v2 M0,0 M21 17v2a2 2 0 0 1-2 2h-2 M0,0 M7 21H5a2 2 0 0 1-2-2v-2 M0,0 M7 8h8 M0,0 M7 12h10 M0,0 M7 16h6");
-    public static readonly Geometry Moon = Geometry.Parse("M0,0 M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401");
-    public static readonly Geometry Sun = Geometry.Parse("M8.0,12.0 a4.0,4.0 0 1,0 8.0,0 a4.0,4.0 0 1,0 -8.0,0 Z M0,0 M12 2v2 M0,0 M12 20v2 M0,0 m4.93 4.93 1.41 1.41 M0,0 m17.66 17.66 1.41 1.41 M0,0 M2 12h2 M0,0 M20 12h2 M0,0 m6.34 17.66-1.41 1.41 M0,0 m19.07 4.93-1.41 1.41");
-    public static readonly Geometry Eye = Geometry.Parse("M0,0 M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0 M9.0,12.0 a3.0,3.0 0 1,0 6.0,0 a3.0,3.0 0 1,0 -6.0,0 Z");
     public static readonly Geometry Lock = Geometry.Parse("M5.0,11.0 H19.0 Q21.0,11.0 21.0,13.0 V20.0 Q21.0,22.0 19.0,22.0 H5.0 Q3.0,22.0 3.0,20.0 V13.0 Q3.0,11.0 5.0,11.0 Z M0,0 M7 11V7a5 5 0 0 1 10 0v4");
-    public static readonly Geometry Move = Geometry.Parse("M0,0 M12 2v20 M0,0 m15 19-3 3-3-3 M0,0 m19 9 3 3-3 3 M0,0 M2 12h20 M0,0 m5 9-3 3 3 3 M0,0 m9 5 3-3 3 3");
-    public static readonly Geometry Maximize = Geometry.Parse("M0,0 M8 3H5a2 2 0 0 0-2 2v3 M0,0 M21 8V5a2 2 0 0 0-2-2h-3 M0,0 M3 16v3a2 2 0 0 0 2 2h3 M0,0 M16 21h3a2 2 0 0 0 2-2v-3");
-    public static readonly Geometry Minimize = Geometry.Parse("M0,0 M8 3v3a2 2 0 0 1-2 2H3 M0,0 M21 8h-3a2 2 0 0 1-2-2V3 M0,0 M3 16h3a2 2 0 0 1 2 2v3 M0,0 M16 21v-3a2 2 0 0 1 2-2h3");
-    public static readonly Geometry FileDown = Geometry.Parse("M0,0 M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M0,0 M14 2v5a1 1 0 0 0 1 1h5 M0,0 M12 18v-6 M0,0 m9 15 3 3 3-3");
-    public static readonly Geometry FileUp = Geometry.Parse("M0,0 M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z M0,0 M14 2v5a1 1 0 0 0 1 1h5 M0,0 M12 12v6 M0,0 m15 15-3-3-3 3");
-    public static readonly Geometry ListChecks = Geometry.Parse("M0,0 M13 5h8 M0,0 M13 12h8 M0,0 M13 19h8 M0,0 m3 17 2 2 4-4 M0,0 m3 7 2 2 4-4");
 
     // 设置页「软件授权」三个子页签使用，与主面板顶部页签保持同一套图标语言。
     public static readonly Geometry FileText = Geometry.Parse("M14,2 H6 A2,2 0 0 0 4,4 V20 A2,2 0 0 0 6,22 H18 A2,2 0 0 0 20,20 V8 Z M14,2 V8 H20 M16,13 H8 M16,17 H8 M10,9 H8");

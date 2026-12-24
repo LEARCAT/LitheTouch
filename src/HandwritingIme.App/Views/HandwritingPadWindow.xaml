@@ -78,9 +78,9 @@
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleX"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="ToolButtonPressScale" Storyboard.TargetProperty="ScaleY"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -201,9 +201,9 @@
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleX"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="ToolPressScale" Storyboard.TargetProperty="ScaleY"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -443,9 +443,9 @@
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleX"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="PagePressScale" Storyboard.TargetProperty="ScaleY"
-                                                             To="1" Duration="0:0:0.11" />
+                                                             To="1" Duration="0:0:0.06" />
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
@@ -532,13 +532,13 @@
                                     <BeginStoryboard>
                                         <Storyboard>
                                             <DoubleAnimation Storyboard.TargetName="KeyTranslate" Storyboard.TargetProperty="Y"
-                                                             To="0" Duration="0:0:0.12" />
+                                                             To="0" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleX"
-                                                             To="1" Duration="0:0:0.12" />
+                                                             To="1" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="KeyScale" Storyboard.TargetProperty="ScaleY"
-                                                             To="1" Duration="0:0:0.12" />
+                                                             To="1" Duration="0:0:0.06" />
                                             <DoubleAnimation Storyboard.TargetName="Shadow" Storyboard.TargetProperty="Opacity"
-                                                             To="1" Duration="0:0:0.12" />
+                                                             To="1" Duration="0:0:0.06" />
                                         </Storyboard>
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>

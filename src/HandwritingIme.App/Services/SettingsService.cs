@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using HandwritingIme.Core.Models;
+using HandwritingIme.Core.Services;
 
 namespace HandwritingIme.App.Services;
 
@@ -19,8 +20,37 @@ public sealed class SettingsService
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new FloatingBallIconConverter(), new JsonStringEnumConverter() },
     };
+
+    /// <summary>
+    /// 图案枚举容错：旧版本保存的未知名称一律降级为默认图案，
+    /// 避免设置文件反序列化失败而触发「设置损坏」提示。
+    /// </summary>
+    private sealed class FloatingBallIconConverter : JsonConverter<FloatingBallIcon>
+    {
+        public override FloatingBallIcon Read(ref Utf8JsonReader reader, Type typeToConvert,
+            JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.String
+                && Enum.TryParse<FloatingBallIcon>(reader.GetString(), ignoreCase: true, out var named)
+                && NmCompat.IsDefined(named))
+            {
+                return named;
+            }
+
+            if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var number)
+                && NmCompat.IsDefined((FloatingBallIcon)number))
+            {
+                return (FloatingBallIcon)number;
+            }
+
+            return FloatingBallIcon.Default;
+        }
+
+        public override void Write(Utf8JsonWriter writer, FloatingBallIcon value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.ToString());
+    }
 
     public SettingsService(string? settingsPath = null)
     {

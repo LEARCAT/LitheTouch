@@ -23,7 +23,7 @@ public sealed class TrayService : IDisposable
     private readonly Dictionary<int, Icon> _icons = new();
     private int _iconSize;
     private IconTone _tone = IconTone.Blue;
-    private FloatingBallIcon _iconStyle = FloatingBallIcon.FountainPen;
+    private FloatingBallIcon _iconStyle = FloatingBallIcon.Default;
     private bool _disposed;
 
     private TrayService(string hotkeyText, Icon icon)
@@ -64,7 +64,7 @@ public sealed class TrayService : IDisposable
     /// 调用方（App）据此静默跳过托盘，热键与悬浮球继续可用。
     /// </summary>
     public static TrayService? TryCreate(string hotkeyText, out string? error,
-        IconTone tone = IconTone.Blue, FloatingBallIcon iconStyle = FloatingBallIcon.FountainPen)
+        IconTone tone = IconTone.Blue, FloatingBallIcon iconStyle = FloatingBallIcon.Default)
     {
         error = null;
         Icon? icon = null;
@@ -147,7 +147,7 @@ public sealed class TrayService : IDisposable
     /// </summary>
     public void SetIconTone(IconTone tone) => SetIcon(tone, _iconStyle);
 
-    /// <summary>切换托盘图标图案：「钢笔 / 手写笔」与悬浮球同步；鼠标图案时保持钢笔托盘。</summary>
+    /// <summary>切换托盘图标图案：「默认 / 手写笔」与悬浮球同步；鼠标图案时保持默认托盘。</summary>
     public void SetIconStyle(FloatingBallIcon icon) => SetIcon(_tone, icon);
 
     private void SetIcon(IconTone tone, FloatingBallIcon iconStyle)

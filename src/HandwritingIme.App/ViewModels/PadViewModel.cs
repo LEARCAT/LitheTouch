@@ -3028,38 +3028,6 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void Hide() => HideRequested?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>工具栏麦克风按钮：开始录音 / 结束并识别。</summary>
-    [RelayCommand]
-    private async Task ToggleSpeechAsync()
-    {
-        if (_speech is null)
-        {
-            StatusText = "语音输入未初始化";
-            return;
-        }
-
-        if (IsSpeechRecording)
-        {
-            SpeechStatusText = "正在识别…";
-            await _speech.StopAsync();
-            return;
-        }
-
-        if (IsSpeechFinalizing)
-        {
-            return;
-        }
-
-        if (HasSpeechReview)
-        {
-            ClearSpeechReviewState();
-        }
-
-        ClearCandidatePool();
-        StatusText = "正在启动麦克风…";
-        await _speech.StartAsync();
-    }
-
     [RelayCommand]
     private async Task CommitSpeechReviewAsync()
     {

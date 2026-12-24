@@ -118,8 +118,7 @@ public partial class App : Application
     /// </summary>
     private void ConfigureWin7PressFeedback()
     {
-        var version = Environment.OSVersion.Version;
-        if (version.Major != 6 || version.Minor != 1)
+        if (!OsCompat.IsWin7)
         {
             return;
         }
@@ -143,28 +142,28 @@ public partial class App : Application
         // 类处理器只用于隐藏触摸时的手型光标；即使注册失败也绝不能阻断应用启动。
         try
         {
-        EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewTouchDownEvent,
-            new EventHandler<TouchEventArgs>((sender, _) =>
-            {
-                if (sender is Window window)
+            EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewTouchDownEvent,
+                new EventHandler<TouchEventArgs>((sender, _) =>
                 {
-                    Volatile.Write(ref _lastTouchAt, NmCompat.TickCount64);
-                    window.Cursor = System.Windows.Input.Cursors.None;
-                    System.Windows.Controls.ToolTipService.SetIsEnabled(window, false);
-                }
-            }));
+                    if (sender is Window window)
+                    {
+                        Volatile.Write(ref _lastTouchAt, NmCompat.TickCount64);
+                        window.Cursor = System.Windows.Input.Cursors.None;
+                        System.Windows.Controls.ToolTipService.SetIsEnabled(window, false);
+                    }
+                }));
 
-        EventManager.RegisterClassHandler(typeof(Window), UIElement.MouseMoveEvent,
-            new MouseEventHandler((sender, e) =>
-            {
-                if (sender is Window window && window.Cursor == System.Windows.Input.Cursors.None
-                    && NmCompat.TickCount64 - Volatile.Read(ref _lastTouchAt) > 400
-                    && e.StylusDevice is null)
+            EventManager.RegisterClassHandler(typeof(Window), UIElement.MouseMoveEvent,
+                new MouseEventHandler((sender, e) =>
                 {
-                    window.Cursor = null;
-                    System.Windows.Controls.ToolTipService.SetIsEnabled(window, true);
-                }
-            }));
+                    if (sender is Window window && window.Cursor == System.Windows.Input.Cursors.None
+                        && NmCompat.TickCount64 - Volatile.Read(ref _lastTouchAt) > 400
+                        && e.StylusDevice is null)
+                    {
+                        window.Cursor = null;
+                        System.Windows.Controls.ToolTipService.SetIsEnabled(window, true);
+                    }
+                }));
         }
         catch (ArgumentException)
         {

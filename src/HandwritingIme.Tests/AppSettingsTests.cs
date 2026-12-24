@@ -65,7 +65,7 @@ public class AppSettingsTests
         Assert.Equal(RecognizerKind.WindowsInk, settings.Recognizer);
         Assert.Equal(SpeechBackendKind.SystemSpeech, settings.SpeechBackend);
         Assert.Equal(IconTone.Default, settings.IconTone);
-        Assert.Equal(FloatingBallIcon.FountainPen, settings.FloatingBallIcon);
+        Assert.Equal(FloatingBallIcon.Default, settings.FloatingBallIcon);
         Assert.Equal(string.Empty, settings.WhisperModelPath);
     }
 
