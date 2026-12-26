@@ -81,7 +81,7 @@ public partial class App : Application
             base.OnStartup(e);
 
             // Win7 软件渲染下 60ms 键帽下沉动画无法稳定出帧，改用即时加深色反馈；
-            // Win8+ 保持 KeyPressOverlayBrush 透明，沿用原有下沉动画，外观与交互不变。
+            // Win8+ 保留默认浅加深蒙层与原有下沉动画，外观与交互不变。
             ConfigureWin7PressFeedback();
 
             // 更新助手模式：只等待旧进程退出、静默安装、拉起新版，不初始化输入法。
@@ -133,9 +133,9 @@ public partial class App : Application
     private static long _lastTouchAt;
 
     /// <summary>
-    /// 触摸时隐藏手型光标与 ToolTip：全局 Button 样式设了 Cursor="Hand"，
-    /// 触摸时 Windows 会显示手型指针并弹出「关闭」等气泡，观感像「点不动」。
-    /// 用窗口级 Cursor=None 覆盖子元素，鼠标活动后恢复默认样式。
+    /// 触摸时隐藏光标与 ToolTip：全应用已去除 Cursor="Hand"，
+    /// 窗口级 Cursor=None 可继承到子按钮，避免触摸时指针与「关闭」等气泡干扰。
+    /// 鼠标活动后恢复默认样式。
     /// </summary>
     private static void RegisterTouchCursorSuppression()
     {

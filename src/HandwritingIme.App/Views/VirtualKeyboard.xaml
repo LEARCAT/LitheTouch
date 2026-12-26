@@ -21,7 +21,6 @@
             <Setter Property="controls:KeyCapAssist.SideDarkBrush" Value="{DynamicResource KeySideDarkBrush}" />
             <!-- 圆角 / 描边 / 投影由按键皮肤字典（Skin*）统一给出，切换样式即时生效且明暗主题兼容。 -->
             <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <!-- 字号 / 内边距不在这里写死：由 VirtualKeyboardLayouts 按四档统一给出，
                  避免某个 Style 把某一类键的字号带偏。 -->
@@ -72,8 +71,8 @@
                                     <Border Background="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=(controls:KeyCapAssist.TintBrush)}"
                                             CornerRadius="{DynamicResource SkinKeyCorner}"
                                             SnapsToDevicePixels="True" />
-                                    <!-- Win7 按下即时加深层：平时折叠；画刷默认透明（Win8+ 保持原动画），
-                                         Win7 启动时替换为半透明黑，不依赖 Storyboard 出帧。 -->
+                                    <!-- 按下加深层：平时折叠；默认浅加深（Win8+ 轻压暗），
+                                         Win7 启动时替换为更深的半透明黑，不依赖 Storyboard 出帧。 -->
                                     <Border x:Name="PressOverlay"
                                             Background="{DynamicResource KeyPressOverlayBrush}"
                                             CornerRadius="{DynamicResource SkinKeyCorner}"
@@ -92,7 +91,7 @@
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.35" />
                             </Trigger>
                             <!-- 按下与回弹同为 60ms：抬手即刻复位，避免快速鼠标连点时键帽"挂着"回弹的粘滞感。
-                                 Win7 按下加深蒙层仅在 Win7 为非透明，Win8+ 无视觉变化。 -->
+                                 Win7 用更深按下蒙层替代动画；快速点击的补足逻辑在窗口代码中。 -->
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="{DynamicResource KeyPressBdOpacity}" />
                                 <Setter TargetName="PressOverlay" Property="Visibility" Value="Visible" />

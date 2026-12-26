@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HandwritingIme.App.Interop;
 using HandwritingIme.App.ViewModels;
 using HandwritingIme.Core.Models;
@@ -50,6 +51,14 @@ public partial class HandwritingPadWindow : Window
     private const double TouchTapThreshold = 14; // DIP
     // 触摸抬起被 Panning 吞掉时，超时后允许下一根手指重新接管，避免"要等一会"才能滑动。
     private const long TouchStateTimeoutMs = 250;
+
+    // 快速点击的最短按下视觉时长：按下与抬起落在同一渲染帧时，Trigger 来不及出帧
+    // 就复位，Win7 没有动画会完全看不到反馈。仅对短按补足，命令仍立即执行。
+    private const long PressFeedbackMinMs = 70;
+    private ButtonBase? _visualHoldButton;
+    private DispatcherTimer? _visualHoldTimer;
+    private long _mousePressAt;
+    private ButtonBase? _mousePressButton;
 
     public HandwritingPadWindow(PadViewModel viewModel)
     {
@@ -395,8 +404,8 @@ public partial class HandwritingPadWindow : Window
 
         if (_activeTouchId != -1)
         {
-            // 复位上一段卡住的状态，避免交互锁计数失衡。
-            ClearTouchPressed(_activeTouchButton);
+            // 复位上一段卡住的状态（含可能未到期的短按补足计时器），避免交互锁计数失衡。
+            ReleasePressVisual(_activeTouchButton, _activeTouchAt, ensureVisible: false);
             (Application.Current as App)?.EndPadInteraction();
         }
 
@@ -423,12 +432,12 @@ public partial class HandwritingPadWindow : Window
 
         var button = _activeTouchButton;
         var start = _activeTouchStart;
+        var pressedAt = _activeTouchAt;
         _activeTouchId = -1;
         _activeTouchButton = null;
-        // 交互锁与按下态立即释放，不引入任何延迟；Win7 的即时加深色与 Win8+ 的动画
-        // 都由 XAML 按下态触发器表达，抬起后直接复位。
+        // 交互锁与命令立即释放/执行，不拖慢输入；只对过快点击补足按下态可见时长。
         (Application.Current as App)?.EndPadInteraction();
-        ClearTouchPressed(button);
+        ReleasePressVisual(button, pressedAt, ensureVisible: true);
 
         var end = e.GetTouchPoint(this).Position;
         var dx = end.X - start.X;
@@ -461,6 +470,55 @@ public partial class HandwritingPadWindow : Window
 
     /// <summary>复位按钮的触摸按下态（含上一段卡住的手指）。</summary>
     private static void ClearTouchPressed(ButtonBase? button) => SetTouchPressed(button, false);
+
+    /// <summary>
+    /// 释放按下态，并保证快速点击至少有一帧可见的加深反馈。
+    /// 命令在调用方已立即执行；长按（>= PressFeedbackMinMs）立即复位，不引入粘滞感。
+    /// </summary>
+    private void ReleasePressVisual(ButtonBase? button, long pressedAt, bool ensureVisible)
+    {
+        if (_visualHoldButton is not null)
+        {
+            Controls.KeyCapAssist.SetIsTouchPressed(_visualHoldButton, false);
+            _visualHoldButton = null;
+        }
+
+        _visualHoldTimer?.Stop();
+        _visualHoldTimer = null;
+
+        if (button is null)
+        {
+            return;
+        }
+
+        var elapsed = NmCompat.TickCount64 - pressedAt;
+        if (!ensureVisible || elapsed >= PressFeedbackMinMs)
+        {
+            ClearTouchPressed(button);
+            return;
+        }
+
+        // 补足剩余可见时长：期间 IsPressed 已复位，由 IsTouchPressed 接管 PressOverlay。
+        Controls.KeyCapAssist.SetIsTouchPressed(button, true);
+        _visualHoldButton = button;
+        var timer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(1, PressFeedbackMinMs - elapsed))
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (ReferenceEquals(_visualHoldTimer, timer))
+            {
+                _visualHoldTimer = null;
+                var target = _visualHoldButton;
+                _visualHoldButton = null;
+                ClearTouchPressed(target);
+            }
+        };
+        _visualHoldTimer = timer;
+        timer.Start();
+    }
 
     /// <summary>
     /// 安全取父节点：VisualTreeHelper.GetParent 只接受 Visual / Visual3D，
@@ -529,9 +587,34 @@ public partial class HandwritingPadWindow : Window
             }
         }
 
+        // 真实鼠标点击：记录按下时刻与按钮，用于快速点击时补足按下态可见时长。
+        if (e.StylusDevice is null && e.ChangedButton == MouseButton.Left)
+        {
+            var hit = VisualTreeHelper.HitTest(this, e.GetPosition(this))?.VisualHit as DependencyObject;
+            _mousePressButton = FindButtonAncestor(hit);
+            _mousePressAt = NmCompat.TickCount64;
+        }
+
         if (e.ChangedButton == MouseButton.Left && SuppressTopmost)
         {
             (Application.Current as App)?.BringPadAboveSettings(this);
+        }
+    }
+
+    /// <summary>真实鼠标抬起：快速点击时由 IsTouchPressed 接管 PressOverlay，补足一帧反馈。</summary>
+    private void OnWindowPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.StylusDevice is not null || e.ChangedButton != MouseButton.Left)
+        {
+            return;
+        }
+
+        var button = _mousePressButton;
+        var pressedAt = _mousePressAt;
+        _mousePressButton = null;
+        if (button is not null)
+        {
+            ReleasePressVisual(button, pressedAt, ensureVisible: true);
         }
     }
 

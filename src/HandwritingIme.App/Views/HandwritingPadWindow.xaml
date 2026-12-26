@@ -18,6 +18,7 @@
         WindowStartupLocation="Manual"
         Focusable="False"
         PreviewMouseDown="OnWindowPreviewMouseDown"
+        PreviewMouseUp="OnWindowPreviewMouseUp"
         PreviewTouchDown="OnWindowTouchDown"
         PreviewTouchUp="OnWindowTouchUp"
         Stylus.IsPressAndHoldEnabled="False"
@@ -35,7 +36,6 @@
             <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -103,7 +103,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -158,7 +157,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -230,7 +228,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -279,7 +276,6 @@
             <Setter Property="Padding" Value="8,2" />
             <Setter Property="Margin" Value="1,0" />
             <Setter Property="MinWidth" Value="48" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -347,7 +343,6 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="{DynamicResource CanvasBorder}" />
             <Setter Property="BorderThickness" Value="0,0,1,0" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -395,7 +390,6 @@
             <Setter Property="Background" Value="{DynamicResource CandidateBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource KeyBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -468,7 +462,6 @@
             <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
             <Setter Property="controls:KeyCapAssist.TintBrush" Value="{DynamicResource ModifierKeyTint}" />
             <Setter Property="BorderThickness" Value="{DynamicResource SkinKeyBorderThickness}" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -574,7 +567,6 @@
             <Setter Property="Background" Value="{DynamicResource CandidateBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CanvasBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -728,7 +720,6 @@
                                 Foreground="{DynamicResource SubtleForeground}"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                Cursor="Hand"
                                 Focusable="False"
                                 IsTabStop="False"
                                 Command="{Binding OpenCalculatorCommand}"

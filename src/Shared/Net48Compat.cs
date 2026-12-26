@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -263,13 +264,50 @@ namespace System.Collections.Generic
 /// <summary>
 /// 集中系统版本判断：Win7(6.1) 软件渲染、分层窗口半透明伪影与 shcore.dll 缺失等
 /// 兼容分支统一走这里，避免各窗口各写一份 OSVersion 判断或靠异常探测系统能力。
-/// app.manifest 已声明 supportedOS，Win7 稳定返回 6.1，Win8+ 返回 6.2/6.3/10.0。
+/// 用 ntdll!RtlGetVersion 而非 Environment.OSVersion：后者受 app.manifest supportedOS、
+/// 兼容模式、组策略填充影响，不同 Win7 机器上可能报 6.0/6.2/6.3，导致按键反馈
+/// 在"即时加深"与"下沉动画"之间漂移；RtlGetVersion 直接读内核真实版本，不受清单影响。
 /// </summary>
 internal static class OsCompat
 {
-    /// <summary>是否为 Windows 7（NT 6.1）。</summary>
-    public static bool IsWin7 => Environment.OSVersion.Version is { Major: 6, Minor: 1 };
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct OsVersionInfoW
+    {
+        public uint dwOSVersionInfoSize;
+        public uint dwMajorVersion;
+        public uint dwMinorVersion;
+        public uint dwBuildNumber;
+        public uint dwPlatformId;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szCSDVersion;
+    }
+
+    [DllImport("ntdll.dll", EntryPoint = "RtlGetVersion", ExactSpelling = true)]
+    private static extern int RtlGetVersion(ref OsVersionInfoW info);
+
+    private static readonly Version RealVersion = QueryRealVersion();
+
+    private static Version QueryRealVersion()
+    {
+        try
+        {
+            var info = new OsVersionInfoW { dwOSVersionInfoSize = (uint)Marshal.SizeOf<OsVersionInfoW>() };
+            if (RtlGetVersion(ref info) == 0 && info.dwMajorVersion > 0)
+            {
+                return new Version((int)info.dwMajorVersion, (int)info.dwMinorVersion, (int)info.dwBuildNumber);
+            }
+        }
+        catch (Exception)
+        {
+            // 极端环境下回退到 Environment.OSVersion，绝不阻断启动。
+        }
+
+        return Environment.OSVersion.Version;
+    }
+
+    /// <summary>是否为 Windows 7 / Server 2008 R2（NT 6.1）。</summary>
+    public static bool IsWin7 => RealVersion.Major == 6 && RealVersion.Minor == 1;
 
     /// <summary>是否支持 shcore.dll 的 GetDpiForMonitor（Win8.1 / NT 6.3 起提供）。</summary>
-    public static bool HasShcoreDpi => Environment.OSVersion.Version >= new Version(6, 3);
+    public static bool HasShcoreDpi => RealVersion >= new Version(6, 3);
 }

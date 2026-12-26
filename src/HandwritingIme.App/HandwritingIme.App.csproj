@@ -12,9 +12,9 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>HandwritingIme.App</RootNamespace>
     <AssemblyName>HandwritingIme</AssemblyName>
-    <Version>0.1.11</Version>
-    <AssemblyVersion>0.1.11.0</AssemblyVersion>
-    <FileVersion>0.1.11.0</FileVersion>
+    <Version>0.1.12</Version>
+    <AssemblyVersion>0.1.12.0</AssemblyVersion>
+    <FileVersion>0.1.12.0</FileVersion>
     <!-- exe 文件图标：默认普鲁士蓝 logo（保留源图原色 #003153，与托盘回退图标一致，资源管理器中可见）。 -->
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>

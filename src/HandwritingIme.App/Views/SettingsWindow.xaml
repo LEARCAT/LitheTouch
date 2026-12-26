@@ -79,7 +79,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
@@ -223,7 +222,6 @@
         <!-- 快捷键输入框：点击/聚焦后用主题色描边提示“正在捕获按键”。 -->
         <Style x:Key="HotkeyBoxStyle" TargetType="TextBox" BasedOn="{StaticResource SettingTextBox}">
             <Setter Property="Focusable" Value="True" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="ToolTip" Value="点击后按下组合键即可自定义" />
             <Style.Triggers>
                 <Trigger Property="IsFocused" Value="True">
@@ -322,7 +320,6 @@
             <Setter Property="Background" Value="{DynamicResource SettingButtonBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SettingInputBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
