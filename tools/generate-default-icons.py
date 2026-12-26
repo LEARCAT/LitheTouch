@@ -5,8 +5,7 @@
 普鲁士蓝圆角方底 #003153 + 白色手写笔触，四角透明。
 按 IconTone 的 13 种主题色替换底色、白色笔触保持白色，生成不同配色版本；
 app.ico 保留源图原色，用作软件 / 安装包主图标。
-
-原有「手写笔」图案（generate-app-icons.py）完全保留，不覆盖其资源。
+生成前自动裁掉源图四周的透明留白并等比铺满画布，让桌面、托盘与悬浮球图标显示更饱满。
 
 用法：python tools/generate-default-icons.py
 输出：src/HandwritingIme.App/Assets/icons/tone-*-floating-default.png
@@ -55,6 +54,12 @@ def _load_source() -> Image.Image:
     image = Image.open(SRC).convert("RGBA")
     if image.size != (BASE_SIZE, BASE_SIZE):
         image = image.resize((BASE_SIZE, BASE_SIZE), Image.Resampling.LANCZOS)
+    # 去掉源图四周透明留白并等比铺满画布，避免桌面 / 托盘 / 悬浮球图标显得偏小。
+    # 阈值 8 忽略极低 alpha 噪点，裁切后再放大，不损失任何可见图形；圆角形状保持不变。
+    alpha = image.getchannel("A").point(lambda v: 255 if v >= 8 else 0)
+    bbox = alpha.getbbox()
+    if bbox is not None and bbox != (0, 0, image.width, image.height):
+        image = image.crop(bbox).resize(image.size, Image.Resampling.LANCZOS)
     return image
 
 
