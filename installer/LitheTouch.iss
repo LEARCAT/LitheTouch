@@ -9,12 +9,14 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={localappdata}\Programs\LitheTouch
+; 默认装到 D:\LitheSoft；旧目录 D:\LitheTouch 已安装时沿用，无可用 D 盘回退用户目录。
+DefaultDirName={code:GetDefaultInstallDir}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 ; 主程序 manifest 声明 requireAdministrator，安装包同样默认请求管理员权限，
 ; 避免覆盖升级时旧版卸载与文件替换失败（DeleteFile 错误 5），并避免启动时二次 UAC。
 PrivilegesRequired=admin
+UsedUserAreasWarning=no
 OutputDir=..\artifacts\installer
 OutputBaseFilename=LitheTouchSetup-{#AppVersion}
 ; 用 fast 而非 max：max 压缩比虽高，但双击安装包时要先解压整个包，
@@ -68,7 +70,7 @@ Filename: "{app}\{#AppExeName}"; Flags: nowait runascurrentuser; Check: IsUpgrad
 
 [UninstallDelete]
 ; 连同安装目录一起删除：即使里面有安装时未登记的文件（运行期生成、旧版残留等）也不保留文件夹。
-; {app} 是本软件专属目录（默认 %LOCALAPPDATA%\Programs\LitheTouch），不会误删其它程序数据。
+; {app} 是本软件专属目录（默认 D:\LitheSoft），不会误删其它程序数据。
 Type: filesandordirs; Name: "{app}"
 
 [Code]
@@ -279,6 +281,38 @@ begin
     HasDotNet8DesktopAt(HKLM, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\shared\Microsoft.WindowsDesktop.App') or
     HasDotNet8DesktopAt(HKLM, 'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\shared\Microsoft.WindowsDesktop.App') or
     HasDotNet8DesktopAt(HKLM, 'SOFTWARE\dotnet\Setup\InstalledVersions\x86\shared\Microsoft.WindowsDesktop.App');
+end;
+
+{ 检测目标目录是否可写，避免无写权限时装到 D 盘被拒。 }
+function CanWriteToDir(const Dir: String): Boolean;
+var
+  TestFile: String;
+begin
+  Result := False;
+  TestFile := AddBackslash(Dir) + 'litetouch_write_test.tmp';
+  if not SaveStringToFile(TestFile, '', False) then
+    Exit;
+  DeleteFile(TestFile);
+  Result := True;
+end;
+
+{ 默认安装目录：优先 D:\LitheSoft；旧目录已安装时沿用，无可用 D 盘回退用户目录。 }
+function GetDefaultInstallDir(Param: String): String;
+begin
+  if DirExists('D:\LitheTouch') and CanWriteToDir('D:\LitheTouch') and
+     FileExists('D:\LitheTouch\{#AppExeName}') then
+    Result := 'D:\LitheTouch'
+  else if DirExists('D:\LitheSoft') then
+  begin
+    if CanWriteToDir('D:\LitheSoft') then
+      Result := 'D:\LitheSoft'
+    else
+      Result := ExpandConstant('{localappdata}\Programs\LitheSoft');
+  end
+  else if DirExists('D:\') and CanWriteToDir('D:\') then
+    Result := 'D:\LitheSoft'
+  else
+    Result := ExpandConstant('{localappdata}\Programs\LitheSoft');
 end;
 
 function InitializeSetup: Boolean;
