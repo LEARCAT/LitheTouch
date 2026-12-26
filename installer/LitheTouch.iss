@@ -248,6 +248,16 @@ begin
               '为避免新旧文件混杂，请先在「设置 - 应用」中卸载「轻格手写 LitheTouch」后重新安装。';
 end;
 
+{ 「准备安装」页的摘要框默认带横竖滚动条且为浅灰底；关闭滚动条、允许换行、
+  改为白底无边框，与「轻格壁纸」及前几页的白色背景保持一致。 }
+procedure InitializeWizard;
+begin
+  WizardForm.ReadyMemo.ScrollBars := ssNone;
+  WizardForm.ReadyMemo.WordWrap := True;
+  WizardForm.ReadyMemo.Color := clWhite;
+  WizardForm.ReadyMemo.BorderStyle := bsNone;
+end;
+
 { 升级安装完成后，在完成页显示目标版本提示；[Run] 中已配置自动启动新版本。 }
 procedure CurPageChanged(CurPageID: Integer);
 begin
