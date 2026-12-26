@@ -12,9 +12,6 @@ namespace HandwritingIme.App.Services;
 public static class ThemeService
 {
 
-    /// <summary>应用主题；成功返回 true。失败时沿用已加载的主题（最差也有 App.xaml 里的 Light）。</summary>
-    public static bool Apply(ThemeMode theme) => Apply(theme, KeyStyle.Classic);
-
     /// <summary>
     /// 应用主题：浅色 / 深色使用对应主题字典；「自动」以外，还按当前键盘风格
     /// 生成一整套匹配的面板配色（底色、前景、候选条、画布、设置控件等），

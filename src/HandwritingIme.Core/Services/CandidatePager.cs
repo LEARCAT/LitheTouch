@@ -3,8 +3,6 @@ namespace HandwritingIme.Core.Services;
 /// <summary>候选分页。默认 8 个/页，页码从 0 开始；越界时自动夹取。</summary>
 public static class CandidatePager
 {
-    public const int DefaultPageSize = 8;
-
     public static int PageCount(int total, int pageSize)
     {
         if (total <= 0 || pageSize <= 0)

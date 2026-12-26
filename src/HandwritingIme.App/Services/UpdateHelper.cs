@@ -138,7 +138,11 @@ public static class UpdateHelper
             yield return preferred;
         }
 
+        yield return Path.Combine("D:\\", "LitheSoft", "LitheTouch", ExeName);
         yield return Path.Combine("D:\\", "LitheTouch", ExeName);
+        yield return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "LitheSoft", "LitheTouch", ExeName);
         yield return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "LitheTouch", ExeName);

@@ -18,14 +18,10 @@ public sealed class SyllableSegmentation
 
     public bool HasPartial => Segments.Count > 0 && Segments[^1].IsPartial;
 
-    public int FullSyllableCount => Segments.Count(segment => !segment.IsPartial);
-
     /// <summary>用于界面展示的编码，例如 ni'hao。</summary>
     public string Display => string.Join("'", Segments.Select(segment => segment.Text));
 
     /// <summary>去掉分隔符的纯字母编码。</summary>
-    public string Plain => string.Concat(Segments.Select(segment => segment.Text));
-
     public override string ToString() => $"{Display} ({Score:0.00})";
 }
 
@@ -79,7 +75,5 @@ public sealed record PinyinPage(
     string CodeDisplay,
     string Hint)
 {
-    public bool HasPrevious => PageIndex > 0;
-
     public bool HasNext => PageIndex + 1 < PageCount;
 }

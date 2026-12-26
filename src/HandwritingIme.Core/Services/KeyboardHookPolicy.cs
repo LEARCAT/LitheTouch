@@ -56,9 +56,7 @@ public static class KeyboardHookPolicy
     public const int VkEscape = 0x1B;
     public const int VkSpace = 0x20;
     public const int VkLeft = 0x25;
-    public const int VkUp = 0x26;
     public const int VkRight = 0x27;
-    public const int VkDown = 0x28;
     public const int Vk0 = 0x30;
     public const int Vk9 = 0x39;
     public const int VkA = 0x41;

@@ -57,12 +57,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
         </Style>
 
-        <Style x:Key="GroupTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Margin" Value="0,0,0,2" />
-            <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
-        </Style>
-
         <!-- 左侧导航：仅显示栏目标题，不显示副标题。 -->
         <Style x:Key="NavHeaderTitle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="13" />

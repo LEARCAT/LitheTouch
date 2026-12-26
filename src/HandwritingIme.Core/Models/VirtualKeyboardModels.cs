@@ -113,8 +113,6 @@ public sealed record VirtualKeyboardKey(
     IReadOnlyList<VirtualKeyboardKey>? Stack = null,
     bool ShowLabel = false)
 {
-    public bool IsCharacter => Action is KeyboardKeyAction.Letter or KeyboardKeyAction.Digit or KeyboardKeyAction.Text;
-
     /// <summary>回车语义但显示文字（笔画面的「组词」），而不是默认的回车图标。</summary>
     public bool ShowLabelText => ShowLabel;
 

@@ -14,6 +14,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 /// <summary>net48 缺失的 BCL 静态 API 兼容层。</summary>
 internal static class NmCompat
@@ -42,7 +43,42 @@ internal static class NmCompat
     /// Environment.TickCount 是 int，24.8 天回绕；转成 uint 再转 long 可保持单调非负，
     /// 对本项目的"最近一次点击在 1 秒内"这类差值判断完全够用。
     /// </summary>
-    public static long TickCount64 => (uint)Environment.TickCount;
+    private static long _monotonicTicks = -1;
+
+    public static long TickCount64
+    {
+        get
+        {
+            var raw = (uint)Environment.TickCount;
+            while (true)
+            {
+                var current = Volatile.Read(ref _monotonicTicks);
+                if (current < 0)
+                {
+                    var initial = (long)raw;
+                    if (Interlocked.CompareExchange(ref _monotonicTicks, initial, -1L) == -1L)
+                    {
+                        return initial;
+                    }
+
+                    continue;
+                }
+
+                var baseHigh = current & ~0xFFFFFFFFL;
+                var high = raw < (uint)current ? baseHigh + (1L << 32) : baseHigh;
+                var next = high | raw;
+                if (next <= current)
+                {
+                    return current;
+                }
+
+                if (Interlocked.CompareExchange(ref _monotonicTicks, next, current) == current)
+                {
+                    return next;
+                }
+            }
+        }
+    }
 
     /// <summary>ArgumentNullException.ThrowIfNull（.NET 6+）的 net48 等价物。</summary>
     public static void ThrowIfNull(

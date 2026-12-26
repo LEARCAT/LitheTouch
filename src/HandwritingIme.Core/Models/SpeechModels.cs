@@ -61,8 +61,6 @@ public sealed record SpeechError(SpeechErrorCode Code, string Message)
 {
     public static SpeechError None { get; } = new(SpeechErrorCode.None, string.Empty);
 
-    public bool HasError => Code != SpeechErrorCode.None;
-
     public override string ToString() => $"{Code}: {Message}";
 }
 

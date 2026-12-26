@@ -16,10 +16,6 @@ public readonly record struct RectD(double X, double Y, double Width, double Hei
 
     public double Bottom => Y + Height;
 
-    public double CenterX => X + (Width / 2);
-
-    public double CenterY => Y + (Height / 2);
-
     /// <summary>宽高都为 0（例如单点笔迹）时视为空。</summary>
     public bool IsEmpty => Width <= 0 && Height <= 0;
 

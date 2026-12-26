@@ -14,7 +14,6 @@
             </ResourceDictionary.MergedDictionaries>
 
             <views:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
-            <views:SymbolCategorySelectedConverter x:Key="SymbolCategorySelected" />
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
             <!-- 按键按下加深层：按下瞬间就可见，不等待 60ms 动画出帧；

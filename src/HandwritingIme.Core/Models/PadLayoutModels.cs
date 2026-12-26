@@ -74,8 +74,6 @@ public sealed record PadLayout(
 
     public bool ShowsKeyboard => Shows(PadRegion.Keyboard);
 
-    public bool IsKeyboardExpanded => ShowsKeyboard;
-
     /// <summary>窗口总高度（DIP）：窗口 Height 直接绑定到它。</summary>
     public double TotalHeight =>
         ChromeHeight + ModeBarHeight + CandidateBarHeight + CodeRowHeight + CanvasHeight + KeyboardHeight + ToolbarHeight;
