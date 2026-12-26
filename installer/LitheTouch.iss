@@ -36,7 +36,7 @@ DirExists=文件夹：%n%n%1%n%n已经存在。您确定要安装到这个文件
 NoUninstallWarning=安装程序检测到下列组件已在您的电脑中安装：%n%n%1%n%n取消选定这些组件将不能卸载它们。%n%n您确定要继续吗？
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
 ; net48 不是单文件：主程序 DLL / 配置 / Microsoft.Ink.dll 必须一起安装。
