@@ -9,7 +9,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-; 默认装到 D:\LitheSoft；旧目录 D:\LitheTouch 已安装时沿用，无可用 D 盘回退用户目录。
+; 默认装到 D:\LitheSoft\LitheTouch；旧目录 D:\LitheTouch 已安装时沿用，无可用 D 盘回退用户目录。
 DefaultDirName={code:GetDefaultInstallDir}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -70,7 +70,7 @@ Filename: "{app}\{#AppExeName}"; Flags: nowait runascurrentuser; Check: IsUpgrad
 
 [UninstallDelete]
 ; 连同安装目录一起删除：即使里面有安装时未登记的文件（运行期生成、旧版残留等）也不保留文件夹。
-; {app} 是本软件专属目录（默认 D:\LitheSoft），不会误删其它程序数据。
+; {app} 是本软件专属目录（默认 D:\LitheSoft\LitheTouch），不会误删其它程序数据。
 Type: filesandordirs; Name: "{app}"
 
 [Code]
@@ -296,23 +296,23 @@ begin
   Result := True;
 end;
 
-{ 默认安装目录：优先 D:\LitheSoft；旧目录已安装时沿用，无可用 D 盘回退用户目录。 }
+{ 默认安装目录：优先 D:\LitheSoft\LitheTouch；旧目录已安装时沿用，无可用 D 盘回退用户目录。 }
 function GetDefaultInstallDir(Param: String): String;
 begin
   if DirExists('D:\LitheTouch') and CanWriteToDir('D:\LitheTouch') and
      FileExists('D:\LitheTouch\{#AppExeName}') then
     Result := 'D:\LitheTouch'
-  else if DirExists('D:\LitheSoft') then
+  else if DirExists('D:\LitheSoft\LitheTouch') then
   begin
-    if CanWriteToDir('D:\LitheSoft') then
-      Result := 'D:\LitheSoft'
+    if CanWriteToDir('D:\LitheSoft\LitheTouch') then
+      Result := 'D:\LitheSoft\LitheTouch'
     else
-      Result := ExpandConstant('{localappdata}\Programs\LitheSoft');
+      Result := ExpandConstant('{localappdata}\Programs\LitheSoft\LitheTouch');
   end
   else if DirExists('D:\') and CanWriteToDir('D:\') then
-    Result := 'D:\LitheSoft'
+    Result := 'D:\LitheSoft\LitheTouch'
   else
-    Result := ExpandConstant('{localappdata}\Programs\LitheSoft');
+    Result := ExpandConstant('{localappdata}\Programs\LitheSoft\LitheTouch');
 end;
 
 function InitializeSetup: Boolean;
