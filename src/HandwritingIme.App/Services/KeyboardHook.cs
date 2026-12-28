@@ -113,6 +113,16 @@ public sealed class KeyboardHook : IDisposable
             if ((isKeyDown || isKeyUp) && Filter is not null)
             {
                 var info = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
+
+                // 本程序 SendInput 上屏发出的按键会回环到低级键盘钩子：若不排除，
+                // 数字 / 空格 / 退格等合成键可能被 KeyboardHookPolicy 误判为候选选号、
+                // 首选上屏或编码退格，造成重复输入。用 dwExtraInfo 私有标记精确放行，
+                // 不影响其它程序注入的按键，也不吞键。
+                if (info.dwExtraInfo == InputSender.SelfInjectedTag)
+                {
+                    return NativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
+                }
+
                 var args = new KeyboardHookEventArgs
                 {
                     VirtualKey = (int)info.vkCode,

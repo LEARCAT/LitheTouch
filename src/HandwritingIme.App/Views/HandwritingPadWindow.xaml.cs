@@ -77,8 +77,14 @@ public partial class HandwritingPadWindow : Window
         // 这里订阅明确的尺寸变化事件，布局一变就同步窗口宽高，兜底保证贴合内容。
         _viewModel.HeightChanged += h =>
         {
-            Width = _viewModel.PadWidth;
-            if (h > 0)
+            // 一次模式切换会连续触发多次布局变化，但目标宽高往往相同：
+            // 只在值真正变化时赋值，避免重复 SetWindowPos 引起分层窗口重排。
+            var width = _viewModel.PadWidth;
+            if (Math.Abs(Width - width) > 0.01)
+            {
+                Width = width;
+            }
+            if (h > 0 && Math.Abs(Height - h) > 0.01)
             {
                 Height = h;
             }

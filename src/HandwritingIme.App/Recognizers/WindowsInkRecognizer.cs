@@ -84,7 +84,7 @@ public sealed class WindowsInkRecognizer : IRecognizer
         {
             // 同步 COM 调用全部在后台 STA 线程完成，UI 线程只 await。
             var texts = await _worker
-                .InvokeAsync(recognizer => RecognizeCore(recognizer, strokes, request.MaxCandidates))
+                .InvokeAsync(recognizer => RecognizeCore(recognizer, strokes, request.MaxCandidates), cancellationToken)
                 .ConfigureAwait(true);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -320,13 +320,27 @@ public sealed class WindowsInkRecognizer : IRecognizer
 
         public string RecognizerName { get; private set; } = string.Empty;
 
-        public Task<T> InvokeAsync<T>(Func<Recognizer?, T> operation)
+        public Task<T> InvokeAsync<T>(Func<Recognizer?, T> operation, CancellationToken cancellationToken)
         {
             var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                completion.TrySetCanceled(cancellationToken);
+                return completion.Task;
+            }
+
             try
             {
                 _queue.Add(() =>
                 {
+                    // 用户继续书写导致旧代号取消时，直接跳过尚未开始的 COM 识别，
+                    // 避免过期的 Recognize 调用占住 STA 线程拖慢新一笔。
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        completion.TrySetCanceled(cancellationToken);
+                        return;
+                    }
+
                     try
                     {
                         completion.TrySetResult(operation(_recognizer));

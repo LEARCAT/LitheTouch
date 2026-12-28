@@ -9,6 +9,12 @@ namespace HandwritingIme.App.Interop;
 internal static class InputSender
 {
     /// <summary>
+    /// 本程序 SendInput 注入按键的私有标记（"LtP1"）。
+    /// 低级键盘钩子会收到自己注入的按键，凭此标记放行，避免回环触发候选选号等逻辑。
+    /// </summary>
+    internal static readonly IntPtr SelfInjectedTag = new IntPtr(0x4C745031);
+
+    /// <summary>
     /// 逐 UTF-16 单元发送 KEYEVENTF_UNICODE，不依赖输入法，也不会改动用户键盘布局。
     /// 代理对（emoji 等）的两个 code unit 会被系统自动组合。
     /// </summary>
@@ -124,7 +130,7 @@ internal static class InputSender
                     wScan = ch,
                     dwFlags = flags,
                     time = 0,
-                    dwExtraInfo = IntPtr.Zero,
+                    dwExtraInfo = SelfInjectedTag,
                 },
             },
         };
@@ -143,7 +149,7 @@ internal static class InputSender
                     wScan = 0,
                     dwFlags = keyUp ? NativeMethods.KeyeventfKeyUp : 0,
                     time = 0,
-                    dwExtraInfo = IntPtr.Zero,
+                    dwExtraInfo = SelfInjectedTag,
                 },
             },
         };

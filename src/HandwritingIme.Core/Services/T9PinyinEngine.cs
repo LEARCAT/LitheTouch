@@ -187,12 +187,17 @@ public sealed class T9PinyinEngine
         // 展开顺序不能只看音节单字频：han 可能比 hao 常见，但 64426 真正该出的是“你好”。
         // 因此先让拼音引擎跑一遍每条展开，用词库里实际命中的词条频次给展开打分并重排。
         var ranked = new List<ExpansionQuery>(expansions.Count);
+        var queryCache = new Dictionary<string, PinyinQueryResult>(StringComparer.Ordinal);
         foreach (var expansion in expansions)
         {
             // 有强制分节时必须把撇号传给拼音引擎，否则 xi'an 会被重新解析成 xian（先），
             // 分词键就失去意义；无分节时保持原有行为。
             var queryText = forcedBreaks.Length > 0 ? expansion.Display : expansion.Pinyin;
-            var result = _pinyin.Query(queryText, maxCandidates);
+            if (!queryCache.TryGetValue(queryText, out var result))
+            {
+                result = _pinyin.Query(queryText, maxCandidates);
+                queryCache.Add(queryText, result);
+            }
             var quality = result.Candidates.Count == 0
                 ? double.NegativeInfinity
                 : result.Candidates

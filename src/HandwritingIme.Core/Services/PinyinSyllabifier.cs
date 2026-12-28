@@ -44,6 +44,8 @@ public sealed class PinyinSyllabifier
         }
 
         var minimum = double.MaxValue;
+        // 一次遍历同时收集前缀与“以该前缀开头的音节的最大概率”，
+        // 避免原实现「前缀数 × 音节数」的 StartsWith 笛卡尔积。
         foreach (var pair in syllableFrequencies)
         {
             var syllable = pair.Key;
@@ -58,26 +60,16 @@ public sealed class PinyinSyllabifier
 
             for (var length = 1; length < syllable.Length; length++)
             {
-                _prefixes.Add(syllable[..length]);
+                var prefix = syllable[..length];
+                _prefixes.Add(prefix);
+                if (!_bestPrefixProbability.TryGetValue(prefix, out var existing) || value > existing)
+                {
+                    _bestPrefixProbability[prefix] = value;
+                }
             }
         }
 
         _defaultLogProbability = minimum == double.MaxValue ? -10 : minimum - 2;
-
-        // 半截音节的得分取“以该前缀开头的音节里最大的概率”。
-        foreach (var prefix in _prefixes)
-        {
-            var best = _defaultLogProbability;
-            foreach (var pair in _logProbability)
-            {
-                if (pair.Key.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    best = Math.Max(best, pair.Value);
-                }
-            }
-
-            _bestPrefixProbability[prefix] = best;
-        }
     }
 
     public int SyllableCount => _logProbability.Count;
@@ -189,9 +181,18 @@ public sealed class PinyinSyllabifier
             }
         }
 
-        return terminals
-            .GroupBy(item => (item.Display, item.HasPartial))
-            .Select(group => group.OrderByDescending(item => item.Score).First())
+        // 同 Display + HasPartial 只保留最高分的一条；用字典单次归并替代 LINQ GroupBy + 每组排序。
+        var bestByKey = new Dictionary<(string Display, bool HasPartial), SyllableSegmentation>();
+        foreach (var item in terminals)
+        {
+            var key = (item.Display, item.HasPartial);
+            if (!bestByKey.TryGetValue(key, out var existing) || item.Score > existing.Score)
+            {
+                bestByKey[key] = item;
+            }
+        }
+
+        return bestByKey.Values
             .OrderByDescending(item => item.Score)
             .ThenBy(item => item.Segments.Count)
             .ThenBy(item => item.Display, StringComparer.Ordinal)

@@ -25,6 +25,8 @@ public sealed class UserPinyinDictionary
     private readonly object _gate = new();
     private readonly Dictionary<string, UserPinyinEntry> _entries = new(StringComparer.Ordinal);
     private readonly string? _path;
+    // 排序快照按写入失效：连续打字时每敲一个字母都会查用户词，避免每次按键全量排序。
+    private IReadOnlyList<KeyValuePair<string, UserPinyinEntry>>? _snapshotCache;
 
     public UserPinyinDictionary(string? path = null)
     {
@@ -52,6 +54,7 @@ public sealed class UserPinyinDictionary
         lock (_gate)
         {
             _entries.Clear();
+            _snapshotCache = null;
             LastError = null;
 
             if (string.IsNullOrWhiteSpace(_path) || !File.Exists(_path))
@@ -80,6 +83,7 @@ public sealed class UserPinyinDictionary
             {
                 LastError = $"读取用户词库失败，已从空词库开始：{ex.Message}";
                 _entries.Clear();
+                _snapshotCache = null;
                 return false;
             }
         }
@@ -152,6 +156,8 @@ public sealed class UserPinyinDictionary
             {
                 _entries[word] = new UserPinyinEntry(pinyin ?? string.Empty, 1, DateTimeOffset.Now);
             }
+
+            _snapshotCache = null;
         }
     }
 
@@ -166,6 +172,7 @@ public sealed class UserPinyinDictionary
         lock (_gate)
         {
             _entries[word] = new UserPinyinEntry(pinyin ?? string.Empty, Math.Max(1, count), DateTimeOffset.Now);
+            _snapshotCache = null;
         }
     }
 
@@ -173,7 +180,7 @@ public sealed class UserPinyinDictionary
     {
         lock (_gate)
         {
-            return _entries.OrderByDescending(pair => pair.Value.Count).ToArray();
+            return _snapshotCache ??= _entries.OrderByDescending(pair => pair.Value.Count).ToArray();
         }
     }
 

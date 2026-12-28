@@ -1,4 +1,5 @@
-﻿using System.IO;
+﻿using System.Diagnostics;
+using System.IO;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
@@ -38,13 +39,14 @@ public partial class App : Application
     private HotkeyService? _modeHotkey;
     private KeyboardHook? _keyboardHook;
     private MouseClickHook? _mouseClickHook;
+    private int _popupProbeGeneration;
 
-    // 收起抑制：手指/鼠标正按在面板内，或刚成功上屏后的静默期，焦点 watcher 不收起面板。
+    // 收起抑制：手指/鼠标正按在面板内，或刚成功上屏后的短暂静默期，
+    // 全局点击钩子与焦点 watcher 都不得收起面板（避免点候选字误关板）。
     private int _padInteractDepth;
     private long _padInteractAt;
     private const int CommitHideQuietMs = 900;
     private const int PadInteractMaxMs = 3000;
-
     private TextCommitService _commitService = null!;
     private IRecognizer _recognizer = null!;
     private SpeechInputController? _speechController;
@@ -63,7 +65,36 @@ public partial class App : Application
     // 「焦点离开文本框自动收起」只在确实见过输入焦点进入文本框后才触发，
     // 避免手写板由悬浮球 / 热键打开时被随便点一下别处就立刻关掉。
     private bool _watcherSawTextTarget;
+    // 弹出时命中的输入目标进程，用于焦点 watcher 收起兜底：只有焦点跨进程才算真的离开。
+    private uint _autoPopupTargetPid;
+    // 最近一次输入意图的点击位置；「显示在点击位置」开启时用于把面板重新定位到当前输入框。
+    private int _autoPopupX;
+    private int _autoPopupY;
     private bool _padVisible;
+
+    // 已命中的输入区域短时缓存：同一输入框里连续点击时直接放行，跳过昂贵的 UIA
+    // 从点反查（WorkBuddy 每次能到几百毫秒）。只在进程、窗口类和矩形都吻合时命中，
+    // 且 2 秒过期、最多 8 条，避免面板移动 / 切换窗口后沿用旧位置造成误弹。
+    private sealed record InputRegionCache(uint Pid, string WindowClass, int Left, int Top,
+        int Right, int Bottom, long ExpiresAt);
+    private readonly LinkedList<InputRegionCache> _inputRegions = new();
+    // 预热线程可能提前 1~2 秒就把矩形缓存好，TTL 太短会在点击前失效。
+    // 30 秒足够覆盖一次连续输入，且进程/矩形双重约束仍避免陈旧误弹。
+    private const long InputRegionTtlMs = 30000;
+    private const int InputRegionMax = 16;
+
+    // 最近一次真实鼠标点击命中的窗口进程：自家窗口排除与上屏前台竞态判定的共同依据。
+    private uint _lastClickPid;
+
+    // 输入区域预热：FromPoint 在 Chromium（WorkBuddy）上单次可达 1.2 秒，
+    // 放在点击同步路径上就是"点了很久才弹"。改为鼠标移动时在一个专用 STA 后台
+    // 线程上提前做 FromPoint，把命中矩形写入 _inputRegions；等真正点击时直接读
+    // 缓存（微秒级）。预热不阻塞 UI，也不参与弹板判断，纯粹是"提前把慢活干完"。
+    private Thread? _warmupThread;
+    private readonly System.Collections.Concurrent.BlockingCollection<(int X, int Y)> _warmupQueue = new();
+    private long _lastWarmupAt;
+    private const long WarmupIntervalMs = 120;
+
     // 非模态设置窗口：打开期间写字板保持显示，视觉设置实时预览；关闭时提交或回滚。
     private Views.SettingsWindow? _settingsWindow;
     private AppSettings? _settingsBeforePreview;
@@ -201,7 +232,7 @@ public partial class App : Application
             _licenseService?.IsActivated ?? false,
             _licenseService?.CanUseThirdPartyBackends ?? false);
 
-        // 开机启动：默认开启，首次运行/设置变更后按设置同步注册表 Run 项。
+        // 开机启动：默认开启，首次运行/升级后按设置同步注册表 Run 项。
         // 开启但旧值失效（无引号 / 内部程序集名 / 指向不存在的路径）时重新写入纠正。
         if (_settings.AutoStart && !AutoStartService.IsConfiguredCorrectly())
         {
@@ -222,6 +253,7 @@ public partial class App : Application
         _commitService = new TextCommitService();
         // 常驻记录前台窗口：托盘 / 悬浮球打开面板时也能拿到正确的上屏目标。
         TryStartupStep("启动前台窗口跟踪", () => _commitService.StartTracking());
+
         if (!TryStartupStep("创建识别器", () => _recognizer = RecognizerFactory.Create(_settings.Recognizer, _settings.PaddleOcrEndpoint)))
         {
             // 工厂本身失败时回退到 Windows Ink（它的构造函数内部已捕获异常，不会二次抛出）。
@@ -300,9 +332,25 @@ public partial class App : Application
 
     private void CreatePadWindow()
     {
+        var sw = Stopwatch.StartNew();
         var pad = new HandwritingPadWindow(_padViewModel);
         pad.SourceInitialized += (_, _) => _commitService.PadHandle = WindowInterop.GetHandle(pad);
         _pad = pad;
+
+        // 预创建原生窗口句柄（对齐多文：弹板窗口常驻、弹板只 ShowWindow）。
+        // WPF 窗口的 HWND 默认延迟到第一次 Show() 才创建，注册窗口类 + DWM 关联 +
+        // 非激活样式这笔开销会叠在"首次点击弹板"上，是冷启动慢的主因之一。
+        // EnsureHandle 把 HWND 创建前移到启动阶段：不显示窗口、不触发 OnPadShown，
+        // 无副作用；失败则悄悄降级（仍保持原来的"首次显示时创建"行为）。
+        try
+        {
+            _ = new System.Windows.Interop.WindowInteropHelper(pad).EnsureHandle();
+            ErrorLog.AppendLine($"[预热] 手写板 HWND 预创建成功，耗时 {sw.ElapsedMilliseconds}ms，handle={WindowInterop.GetHandle(pad)}");
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.AppendLine($"[预热] 手写板 HWND 预创建失败（降级为首次显示时创建）：{ex.Message}");
+        }
     }
 
     private void CreateKeyboardHook()
@@ -317,7 +365,7 @@ public partial class App : Application
     {
         if (!TryStartupStep("创建托盘图标", () =>
             {
-                var tray = TrayService.TryCreate(_settings.Hotkey, out var error, _settings.IconTone);
+                var tray = TrayService.TryCreate(_settings.Hotkey, out var error, _settings.IconTone, _settings.FloatingBallIcon);
                 if (tray is null)
                 {
                     // 托盘是可选能力：图标 / 句柄失败时静默跳过，热键与悬浮球照常工作。
@@ -491,6 +539,7 @@ public partial class App : Application
         try
         {
             _commitService?.StopTracking();
+            _warmupQueue.CompleteAdding();
             _focusWatcher?.Stop();
             _ballIdleTimer?.Stop();
             _speechController?.Dispose();
@@ -506,6 +555,11 @@ public partial class App : Application
         catch (Exception)
         {
             // 退出路径上的异常不影响进程结束。
+        }
+        finally
+        {
+            _padViewModel?.FlushDictionaries();
+            Services.ErrorLog.Flush();
         }
 
         base.OnExit(e);
@@ -524,10 +578,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// positionNearCursor 为 null 时跟随「显示在点击位置」设置；传 false 表示保持面板当前位置不变。
-    /// 键盘风格预览传 false，避免换风格时把手写板挪到光标处。
+    /// positionNearCursor 为 null 时一律跟随"显示在点击位置"开关：
+    /// 开→每次都定位到点击处，关→保留手动拖动位置。所有弹出入口都走这里，
+    /// 避免托盘 / 热键 / 悬浮球等路径绕过设置。
     /// </summary>
-    private void ShowPad(bool captureTarget, bool? positionNearCursor = null)
+    private void ShowPad(bool captureTarget, bool? positionNearCursor = null, int followX = -1, int followY = -1)
     {
         // 任何弹出入口（点击文本框 / 热键 / 悬浮球 / 托盘）都算一次输入活动。
         NotifyBallActivity();
@@ -536,18 +591,35 @@ public partial class App : Application
             return;
         }
 
+        var nearCursor = positionNearCursor ?? _settings.ShowPadAtClickPosition;
+
         try
         {
             if (captureTarget)
             {
                 // 必须在手写板显示之前记录前台窗口，它就是上屏目标。
+                // 注意：这里只更新上屏目标，绝不设置 _watcherSawTextTarget / _autoPopupTargetPid。
+                // 那两个标记专属于「检测到输入意图而自动弹出」，是 focus watcher 跨进程收起的开关。
+                // 手动弹板（悬浮球 / 托盘 / 热键）抓到的前台窗口只是「此刻恰好在前台」的任意程序
+                // （实测抓到过 pid=16852 微软电脑管家、pid=11680 向日葵），用户开板后焦点立刻跳到
+                // 别的进程/任务栏按钮，400ms 后 watcher 就会判成「跨进程焦点离开」把面板秒收——
+                // 这就是「刚启动点悬浮球，面板弹出又立刻关闭」的根因。
+                // 手动弹板的收起只由「再次点悬浮球/托盘/热键」或「点击非输入区」负责。
                 _commitService.CaptureForegroundWindow();
             }
 
             _commitService.PadHandle = WindowInterop.GetHandle(_pad);
             _padViewModel.RefreshTargetHint();
-            var nearCursor = positionNearCursor ?? _settings.ShowPadAtClickPosition;
-            _pad.ShowPad(nearCursor);
+            // followX/Y 是面板已显示时点击的新输入框坐标：精确跟随到该点；
+            // 否则按光标位置定位（首次弹出 / 热键 / 托盘）。
+            if (followX >= 0 && followY >= 0)
+            {
+                _pad.ShowPadAt(followX, followY);
+            }
+            else
+            {
+                _pad.ShowPad(nearCursor);
+            }
 
             _padVisible = true;
             UpdateKeyboardHook();
@@ -576,10 +648,15 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// 是否应抑制自动收起：手指正按在面板内，或最近一次成功上屏尚在静默期内。
+    /// 由全局点击钩子和焦点 watcher 的共同收起路径调用。
+    /// </summary>
     private bool ShouldSuppressHide()
     {
         if (Volatile.Read(ref _padInteractDepth) > 0)
         {
+            // 超时兜底：若 TouchUp/Cancel 因异常未到，避免锁永久卡住导致面板不收起。
             var held = NmCompat.TickCount64 - Volatile.Read(ref _padInteractAt);
             if (held < PadInteractMaxMs)
             {
@@ -598,8 +675,14 @@ public partial class App : Application
         try
         {
             _pad?.HidePad();
+            _padViewModel?.FlushDictionaries();
             _padVisible = false;
             _keyboardHook?.Stop();
+            // 关闭时清空「输入意图弹板」标记：否则自动弹板留下的标记会残留到下一次
+            // 手动弹板（悬浮球/托盘/热键），让 focus watcher 把手动面板误判成可跨进程收起。
+            _watcherSawTextTarget = false;
+            _autoPopupTargetPid = 0;
+            _lastAutoPopupHandle = IntPtr.Zero;
         }
         catch (Exception ex)
         {
@@ -644,12 +727,22 @@ public partial class App : Application
     {
         var hook = new MouseClickHook();
         hook.LeftButtonDown += OnMouseLeftButtonDown;
-        hook.Start();
+        hook.Moved += OnMouseMoved;
+        StartInputRegionWarmup();
+        if (!hook.Start())
+        {
+            ErrorLog.AppendLine($"鼠标点击钩子安装失败（Win32Error={hook.LastError}），点击输入框自动弹出不可用");
+            _startupWarnings.Add("点击输入框自动弹出不可用（鼠标钩子安装失败）");
+            _mouseClickHook = null;
+            return;
+        }
+
         _mouseClickHook = hook;
     }
 
     /// <summary>
-    /// 只有用户真的按下鼠标 / 触屏，并且点中的是可编辑区域时才自动弹出；
+    /// 多文式路线：全局钩子只负责识别「用户真的点了鼠标 / 触屏」，
+    /// 是否属于输入意图交给点击之后的插入符 / 焦点判断，不依赖单一 UIA 控件类型。
     /// 焦点仍在输入框但手写板被手动关掉，再点一次输入框也会重新弹出。
     /// </summary>
     private void OnMouseLeftButtonDown(object? sender, MouseClickEventArgs e)
@@ -661,7 +754,37 @@ public partial class App : Application
             _ball.CloseMenu();
         }
 
-        if (!_settings.AutoPopupOnEditText || _padVisible)
+        // 同步记录点击命中的窗口进程。WindowFromPoint 是微秒级 Win32 调用，放在
+        // 钩子回调里不拖慢点击；同时供自家窗口排除与上屏前台竞态判定复用。
+        var clickHwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = e.X, Y = e.Y });
+        _lastClickPid = 0;
+        if (clickHwnd != IntPtr.Zero)
+        {
+            NativeMethods.GetWindowThreadProcessId(clickHwnd, out _lastClickPid);
+        }
+
+        // 关键：按下瞬间同步排除自己的所有窗口（悬浮球 / 设置窗口及其下拉 Popup / 手写板），
+        // 不能只靠异步判断。复用上面 WindowFromPoint 取到的 _lastClickPid，不重复调用。
+        // 之前只在 _padVisible==true 分支排除，导致两类问题：
+        //  1) 点设置里的配色下拉：Popup 属于本进程，却仍启动自动弹板轮询 → PostToUi 把
+        //     UIA 探测重活切到 UI 线程、反复探测自身 → 鼠标异常卡顿、无法操作；
+        //  2) 点悬浮球开板：悬浮球自己 TogglePad 开板，钩子同时启动弹板轮询 → 一个开一个关，
+        //     表现为手写板刚弹出就退出。
+        // 拖动手写板同理：按下点在自己面板上，若不当场排除，异步延迟后面板已移走、原坐标
+        // 落到外部非输入区 → 被误判"点空白处"而收起，这就是拖面板会退出的根因。
+        if (_lastClickPid != 0 && _lastClickPid == NmCompat.ProcessId)
+        {
+            return; // 点在手写板 / 悬浮球 / 设置窗口上，交给它们自己处理。
+        }
+
+        // 只有点击「外部窗口」才可能造成前台竞态需要等待稳定；点击自家 NOACTIVATE
+        // 面板键帽不会抢前台，若也记录就会让每次点键上屏都白白多等 15ms（实测
+        // 0.42ms → 16.68ms），这是连续打字粘滞感的残留来源。放在自家窗口排除之后。
+        // 同时必须放在自动弹出设置开关之前：即使关闭点击弹板，点外部输入框切换前台后
+        // 立即上屏仍可能出现前台未稳，竞态信号不能跟着开关一起被跳过。
+        Services.TextCommitService.NotifyPointerClick(_lastClickPid);
+
+        if (!_settings.AutoPopupOnEditText && !_settings.HideOnFocusLeave)
         {
             return;
         }
@@ -671,56 +794,800 @@ public partial class App : Application
             return;
         }
 
-        PostToUi(() => TryAutoPopupByClick(e.X, e.Y));
-    }
+        // 弹出与收起共用同一个点击信号判断：点到输入框就弹，点到非输入区就收。
+        // 手写板已显示时：点外部输入框→按开关重新定位到新点击处（"一直跟随"）；
+        // 点非输入区→收起；点自己的面板已在上面排除。
+        if (_padVisible)
+        {
+            if (_settings.HideOnFocusLeave || _settings.ShowPadAtClickPosition)
+            {
+                HandleClickAwayFromText(e.X, e.Y);
+            }
+            return;
+        }
 
-    private void TryAutoPopupByClick(int x, int y)
-    {
-        if (!_settings.AutoPopupOnEditText || _padVisible)
+        if (!_settings.AutoPopupOnEditText)
         {
             return;
         }
 
-        var point = new Point(x, y);
-        try
+        // WM_LBUTTONDOWN 回调发生在目标程序处理点击之前：此刻焦点和插入符都还没更新。
+        // Qt / Chromium（微信 / QQ）输入框完全不在 UIA 树里，唯一可靠的信号是插入符，
+        // 而它刚打开时要等输入上下文初始化才出现。因此改为持续轮询一小段时间，
+        // 一旦出现插入符就立即弹。generation 用来丢弃过期结果：
+        // 用户已经点了别处、或面板已经弹出时，旧轮询立即停止，不会误弹。
+        var x = e.X;
+        var y = e.Y;
+        var generation = ++_popupProbeGeneration;
+        _ = Task.Run(async () =>
         {
-            var element = AutomationElement.FromPoint(point);
-            if (element.Current.ProcessId == NmCompat.ProcessId)
+            await Task.Delay(AutoPopupProbeDelay).ConfigureAwait(false);
+            for (var i = 0; i < AutoPopupPollCount; i++)
             {
-                return; // 自己的面板 / 设置窗口不触发。
-            }
+                if (generation != _popupProbeGeneration)
+                {
+                    return;
+                }
 
-            if (IsTextEntryTarget(element) || (_settings.AutoPopupOnCaret && IsCaretAt(point)))
-            {
-                ShowPad(captureTarget: true);
+                var hit = false;
+                var verbose = i == 0 || i == AutoPopupPollCount - 1;
+                var phase = i == 0 ? "首探" : (verbose ? "末探" : string.Empty);
+                PostToUi(() => hit = TryAutoPopupByClick(x, y, phase, verbose));
+                if (hit)
+                {
+                    return;
+                }
+
+                await Task.Delay(AutoPopupPollInterval).ConfigureAwait(false);
             }
-        }
-        catch (Exception)
-        {
-            // 某些控件不提供 UI Automation 信息，静默跳过；其它触发方式仍可用。
-        }
+        });
     }
 
-    private static bool IsCaretAt(Point point)
+    // 首探尽量贴近点击：UIA 树刷新通常几十毫秒内完成，20ms 首探能在用户感知前命中；
+    // 间隔 30ms 让"首探落空→下一次命中"从原来的 80~700ms 缩短到一个 UIA 调用周期。
+    // 轮询次数从 32 提到 72：微信 / QQ 的 Qt 插入符首次初始化要 1~2 秒，旧窗口只有
+    // 约 1 秒，caret 出现时轮询已结束，用户要重复点击。延长到约 2.2 秒覆盖初始化；
+    // Qt 路径每轮只剩便宜信号（FromPoint/子树/TSF 已跳过），高频轮询几乎零开销。
+    private const int AutoPopupProbeDelay = 20;
+    private const int AutoPopupPollInterval = 30;
+    private const int AutoPopupPollCount = 72; // 约 20 + 72*30 ≈ 2.2 秒
+
+    /// <summary>
+    /// 手写板显示期间，用户点击了屏幕某处：若落在外部非输入区，视为「焦点离开文本框」并收起。
+    /// 与弹出共用 IsClickOnInputTarget，保证两套行为基于完全相同的输入意图信号。
+    /// 点自己的面板 / 设置窗口、点外部输入框都不收起。
+    /// </summary>
+    private void HandleClickAwayFromText(int x, int y)
     {
-        var foreground = WindowInterop.GetForegroundWindow();
-        if (foreground == IntPtr.Zero)
+        var generation = ++_popupProbeGeneration;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(AutoPopupProbeDelay).ConfigureAwait(false);
+            if (generation != _popupProbeGeneration)
+            {
+                return;
+            }
+
+            PostToUi(() =>
+            {
+                if (generation != _popupProbeGeneration || !_padVisible)
+                {
+                    return;
+                }
+
+                // 手指正按在面板内 / 刚成功上屏的静默期内，不做收起判断。
+                // 触摸候选字时，全局钩子会把触点误判成“点击外部”，这里统一挡掉。
+                if (ShouldSuppressHide())
+                {
+                    return;
+                }
+
+                try
+                {
+                    var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
+                    if (hwnd == IntPtr.Zero)
+                    {
+                        return;
+                    }
+                    NativeMethods.GetWindowThreadProcessId(hwnd, out var clickPid);
+                    if (clickPid == NmCompat.ProcessId)
+                    {
+                        return; // 点自己的面板 / 设置，不收起。
+                    }
+
+                    var onInputTarget = IsClickOnInputTarget(x, y, "收起", "保持", true, forHide: true, out var reason);
+                    if (onInputTarget)
+                    {
+                        // 点击外部输入框但面板保持显示时，ShowPad(captureTarget:false) 不会
+                        // 重新捕获前台目标。若也等 250ms 的 _targetTracker 周期，快速点新
+                        // 输入框后立刻上屏会打进旧窗口，因此这里立即刷新目标与焦点控件。
+                        _commitService.CaptureForegroundWindow();
+
+                        // "显示在点击位置"开关打开且点击在外部输入框：把手写板移动到新点击处，
+                        // 实现多文式"一直跟随点击的输入框"；关闭时保留用户手动拖动的位置。
+                        if (_settings.ShowPadAtClickPosition && clickPid != NmCompat.ProcessId)
+                        {
+                            ErrorLog.AppendLine($"点击保持：跟随到新输入框 ({x},{y}) pid={clickPid}（{reason}）");
+                            ShowPad(captureTarget: false, positionNearCursor: false, followX: x, followY: y);
+                        }
+                        else
+                        {
+                            ErrorLog.AppendLine($"点击收起：仍在输入框，保持面板（{reason}）");
+                        }
+                        return;
+                    }
+
+                    ErrorLog.AppendLine($"点击收起：点到非输入区 pid={clickPid}，收起面板");
+                    _watcherSawTextTarget = false;
+                    _lastAutoPopupHandle = IntPtr.Zero;
+                    HidePad();
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.AppendException("点击非输入区自动收起判断", ex);
+                }
+            });
+        });
+    }
+
+    /// <summary>
+    /// 由「检测到输入意图」统一弹出。无论命中哪一路信号（UIA 焦点 / caret / 点击坐标），
+    /// 都必须打上「已进入输入框」标记，供「焦点离开自动收起」追踪。
+    /// 弹出与收起共用这一个标记，避免两套信号源脱节导致弹出后不收起。
+    /// </summary>
+    private void ShowPadFromInputIntent(string reason, int clickX = -1, int clickY = -1)
+    {
+        ErrorLog.AppendLine(reason);
+        _watcherSawTextTarget = true;
+        // 记录本次输入意图的目标进程与点击坐标，供焦点 watcher 跨进程收起判断 /
+        // 「显示在点击位置」重新定位使用。CaptureForegroundWindow 在 ShowPad 内调用，
+        // 这里先按点击坐标取前台目标进程，取不到再用点击命中的窗口。
+        _autoPopupTargetPid = _commitService.CurrentTarget.ProcessId;
+        if (clickX >= 0 && clickY >= 0)
+        {
+            _autoPopupX = clickX;
+            _autoPopupY = clickY;
+            if (_autoPopupTargetPid == 0)
+            {
+                var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = clickX, Y = clickY });
+                NativeMethods.GetWindowThreadProcessId(hwnd, out _autoPopupTargetPid);
+            }
+        }
+
+        ShowPad(captureTarget: true);
+    }
+
+    /// <summary>
+    /// 判断点击是否落在可输入位置。多文式多重信号，任一命中即弹：
+    /// 1) 焦点元素（AutomationElement.FocusedElement）—— Qt/Chromium 输入框唯一可靠暴露点；
+    /// 2) 前台线程可见插入符 —— 标准编辑控件；
+    /// 3) 点击坐标的 UIA 元素 —— 标准 Edit/Document/可写值。
+    /// 每个信号都写入诊断日志，便于定位兼容性问题。
+    /// </summary>
+    private bool TryAutoPopupByClick(int x, int y, string phase, bool verbose = true)
+    {
+        if (!_settings.AutoPopupOnEditText || _padVisible)
         {
             return false;
         }
 
-        var threadId = NativeMethods.GetWindowThreadProcessId(foreground, out _);
+        var hit = IsClickOnInputTarget(x, y, phase, "弹出", verbose, forHide: false, out var reason);
+        if (hit)
+        {
+            ShowPadFromInputIntent(reason, x, y);
+        }
+        return hit;
+    }
+
+    /// <summary>
+    /// 纯判断：点击点 (x,y) 是否落在可输入目标上。弹出与收起共用这一套信号，
+    /// 不产生任何副作用；命中信号描述通过 reason 返回，由调用方决定弹出或收起。
+    /// </summary>
+    private bool IsClickOnInputTarget(int x, int y, string phase, string action, bool verbose, bool forHide, out string reason)
+    {
+        reason = string.Empty;
+        try
+        {
+            var point = new Point(x, y);
+
+            // 自己的面板 / 设置窗口不触发。
+            var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = x, Y = y });
+            if (hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            NativeMethods.GetWindowThreadProcessId(hwnd, out var clickPid);
+            if (clickPid == NmCompat.ProcessId)
+            {
+                return false;
+            }
+
+            // 聊天 Qt 白名单（微信 / QQ）需提前算好：下面多处用它决定是否跳过昂贵的 UIA。
+            var isChatQt = IsChatQtProcess((uint)clickPid);
+
+            // 信号顺序按「快且准 → 慢且兜底」排列，避免昂贵的 UIA 子树遍历拖慢每次点击：
+            //   WorkBuddy / Chromium 的 UIA 树有上百节点，完整遍历要 1 秒以上，
+            //   但它其实靠下面的 FromPoint（坐标元素）就能命中。子树遍历只作为末探兜底。
+            // 诊断变量先声明，末尾统一写日志。
+            var focusedType = "null";
+            var focusClass = "-";
+            var focusDlgCode = -1;
+            var caretHit = false;
+            var pointType = "null";
+            var chatCaretDiag = "-";
+            var clickWindowClass = WindowInterop.GetWindowClass(hwnd);
+
+            // 桌面 / 任务栏 / 菜单 / 文件列表明确不是输入区：这些窗口的
+            // WM_GETDLGCODE 会返回 DLGC_WANTCHARS（ListView 的键入定位），
+            // 且矩形覆盖整屏，是"点桌面图标也弹板"的直接元凶。必须在任何信号前排除。
+            if (IsDefinitelyNonInputClass(clickWindowClass))
+            {
+                if (verbose)
+                {
+                    ErrorLog.AppendLine($"点击{action}[{phase}]排除：点击窗口 cls={clickWindowClass} pid={clickPid}");
+                }
+                return false;
+            }
+
+            // 快速通道：同一输入框里连续点击时直接命中。这里的矩形来自上一次 UIA
+            // 真实命中的元素，比每帧重新反查快两个数量级，是 WorkBuddy「跟上多文」
+            // 的关键。缓存条目按同进程 + 命中矩形判定，且 2 秒过期。
+            if (IsCachedInputRegion((uint)clickPid, x, y))
+            {
+                reason = $"点击{action}[{phase}]：输入区域缓存命中 pid={clickPid}";
+                return true;
+            }
+
+            // I-beam 光标即时通道（0.01ms）：借鉴多文「进程内即时感知」的外部等价物。
+            // 鼠标停在可编辑文本上时系统把光标设成 I-beam，GetCursorInfo 一次 Win32
+            // 调用即可读出，完全绕开 WorkBuddy 首次 1.2 秒的 FromPoint 冷查询——这是
+            // 「首次点击慢几秒」的根治。实测区分度：WorkBuddy 输入框 IBEAM、展示区
+            // ARROW/HAND、桌面图标 ARROW。只在 Chromium 系窗口启用，避免只读 PDF /
+            // 文档正文（同样是 I-beam）在非 Chromium 程序里误弹。
+            // 聊天 Qt（微信4.0 / QQ）：输入框是 Chromium contenteditable 内核，
+            // 鼠标悬停时光标是 I-beam，消息列表 / 按钮上是箭头 / 手型——这是多文式
+            // 即时感知在外部的等价物，0.01ms 且区分度高。微信4.0 用 Qt 外壳类名
+            // （Qt51514QWindowIcon），IsChromiumWindowClass 认不出，故这里单列 isChatQt。
+            if (_settings.AutoPopupOnMouseClick
+                && (IsWorkBuddyWindow(hwnd) || isChatQt)
+                && IsIBeamCursorAt(x, y))
+            {
+                // 记一个以点击点为中心的小矩形，供同一输入框后续点击走缓存；
+                // 预热线程的 FromPoint 之后会用真实元素矩形刷新它。
+                RememberInputRegion((uint)clickPid, clickWindowClass,
+                    new Rect(x - 160, y - 32, 320, 64));
+                reason = $"点击{action}[{phase}]：I-beam 光标快通道 cls={clickWindowClass} pid={clickPid}";
+                return true;
+            }
+
+            // Chromium 判据必须同时看「点击点窗口」和「焦点窗口」的类名：
+            // 同一输入框里不同位置点下去，WindowFromPoint 命中的子窗口类名不稳定
+            // （Chrome_RenderWidgetHostHWND / 其它容器），只有焦点窗口 Chrome_WidgetWin_1
+            // 恒定。曾因收起判断只看点击点类名，导致弹出认得出、再点却认不出而误收起。
+            var focusWindowClass = "-";
+            var focusInfo = new NativeMethods.GUITHREADINFO
+            {
+                cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>(),
+            };
+            var hasFocusInfo = false;
+            try
+            {
+                // 只取一次前台线程信息：原来这里和信号 3 各取一次，两次跨线程同步
+                // 调用在 WorkBuddy 里能占到上百毫秒，合并后每次点击少一半 Win32 往返。
+                hasFocusInfo = NativeMethods.GetGUIThreadInfo(0, ref focusInfo) && focusInfo.hwndFocus != IntPtr.Zero;
+                if (hasFocusInfo)
+                {
+                    focusWindowClass = GetClassSafe(focusInfo.hwndFocus);
+                }
+            }
+            catch (Exception)
+            {
+                hasFocusInfo = false; // 焦点窗口取不到时退回只看点击点类名，不影响其它信号。
+            }
+
+            if (IsDefinitelyNonInputClass(focusWindowClass))
+            {
+                if (verbose)
+                {
+                    ErrorLog.AppendLine($"点击{action}[{phase}]排除：焦点窗口 cls={focusWindowClass} pid={clickPid}");
+                }
+                return false;
+            }
+
+            var isChromium = IsChromiumWindowClass(clickWindowClass)
+                             || IsChromiumWindowClass(focusWindowClass);
+
+            // Qt 自绘窗口（微信 / QQ / 多文）：输入框在 UIA 树里只暴露成整窗 Window，
+            // writable=False。现场日志反复证实：微信 FromPoint 永远返回
+            // ControlType.Window / writable=False / rect=整窗，从没识别出输入框，
+            // 却每次阻塞 131ms 以上（首次更久）——这正是"微信点了很久才弹"的直接原因。
+            // 微信真正可靠的信号是插入符（见上方 IsChatCaretActive），无需 UIA。
+            // 因此所有 Qt 一律跳过昂贵的 UIA / 子树 / TSF 查询，只走便宜的插入符信号。
+            var isQt = IsQtWindowClass(clickWindowClass) || IsQtWindowClass(focusWindowClass);
+
+            // 便宜信号快通道（0.02ms）：插入符命中就用它，绝不落到 737ms 的 FromPoint。
+            // 微信 / QQ 的 Qt 自绘输入框在 UIA 里只暴露整窗，唯一可靠信号就是插入符；
+            // 过去它排在 FromPoint 之后，被慢调用拖住，是"微信点了很久才弹"的直接原因。
+            // 桌面误弹已由前置窗口类排除兜底，这里放宽不会重新引入。
+            // 微信插入符矩形是 Qt 私有的 2x2 光标，位置可能离点击点数百像素（实测点击
+            // (800,824) 时 hwndCaret 矩形在 (367,653,369,655)），用 HasForegroundCaret
+            // 的 240px 邻近判断会永远落空；聊天 Qt 改用只看"前台进程是否有可见插入符"
+            // 的宽松判据 IsChatCaretActive，它才是微信的真实弹板信号。
+            // 注意：聊天 Qt 的宽松插入符对弹出和收起都生效。实测微信输入框获得焦点时
+            // hwndCaret 可见、点击非输入区（工具栏按钮 / 消息气泡）时插入符消失，
+            // 因此它同时是"仍在输入框"的准确判据。收起路径也用它，点第二个输入框
+            // 才会跟随而不是被误收起；而点真正非输入区时插入符已消失，仍会正常收起。
+            var chatCaretHit = isChatQt && IsChatCaretActive((uint)clickPid, out chatCaretDiag);
+            if (_settings.AutoPopupOnCaret
+                && (HasForegroundCaret((uint)clickPid, x, y) || chatCaretHit))
+            {
+                var caretSrc = chatCaretHit ? "聊天Qt宽松插入符" : "插入符邻近";
+                reason = $"点击{action}[{phase}]：插入符快通道命中({caretSrc}) pid={clickPid}";
+                return true;
+            }
+
+            // 信号 1：点击坐标处的 UIA 元素——最便宜且对 Chromium / 标准控件最准。
+            // 放第一位，WorkBuddy / Edge 输入框在这里即刻命中，不再等子树遍历。
+            //
+            // 关键：弹出与收起必须共用这一信号。曾因收起判断(forHide)跳过 FromPoint，
+            // 导致 WorkBuddy 输入框「弹得出来、再点却被判成非输入区而收起」——弹出靠
+            // 这里的 Chromium 几何规则命中，收起却看不到，两套信号脱节就是抖动根因。
+            // 命中元素仍需覆盖点击点，所以不会把点空白处误判成输入框。
+            try
+            {
+                // Qt 自绘窗口的 FromPoint 只返回整窗，白白阻塞 131ms（首次更久），跳过。
+                if (isQt)
+                {
+                    // 直接用 int 局部变量占位，保持末尾日志变量结构不变。
+                    pointType = "Qt-自绘跳过";
+                }
+                var element = isQt ? null : AutomationElement.FromPoint(point);
+                if (element is not null)
+                {
+                    // 一次 .Current 快照取全部属性：Chromium 的 UIA 属性每次访问都是
+                    // 跨进程往返，重复读取 ControlType / Rectangle 是弹板慢的主因。
+                    var info = element.Current;
+                    var type = info.ControlType;
+                    pointType = type?.ProgrammaticName ?? "?";
+                    // 自绘输入框（微信 / QQ 的 Qt 控件）可能映射成任意 ControlType，
+                    // 但只要带可写 ValuePattern 就是输入框。桌面误弹已由前置窗口类排除，
+                    // 这里放宽不会重新引入 SysListView32 / DirectUIHWND 的误判。
+                    if (info.ProcessId != NmCompat.ProcessId && IsTextEntryTarget(element, type))
+                    {
+                        RememberInputRegion((uint)clickPid, clickWindowClass, info.BoundingRectangle);
+                        reason = $"点击{action}[{phase}]：坐标命中 {pointType} pid={clickPid}";
+                        return true;
+                    }
+                    // WorkBuddy / Edge 的 contenteditable 输入框：Custom 扁条，标准信号认不出。
+                    // 用几何启发式（父链扁条 + Chromium 内核）即刻命中，恢复到旧版的速度。
+                    if (IsChromiumInlineEditor(element, info.ProcessId, info.BoundingRectangle,
+                            info.ControlType, isChromium, x, y))
+                    {
+                        RememberInputRegion((uint)clickPid, clickWindowClass, info.BoundingRectangle);
+                        reason = $"点击{action}[{phase}]：Chromium 输入框命中 {pointType} pid={clickPid}";
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                pointType = "err:" + ex.GetType().Name;
+            }
+
+            // 信号 2：点击后真正获得焦点的元素（弹出/收起共用，理由同信号 1）。
+            // 关键约束：焦点元素必须真的覆盖点击坐标。UIA 的 FocusedElement 会滞后——
+            // 点 explorer 空白处 / WorkBuddy 正文 / Edge 网页时，它仍指向旧的输入框或
+            // Document，只看控件类型会把这些误判成输入框（用户反馈的"不是输入框也弹"）。
+            // Chromium 的输入框已由信号 1 的坐标几何规则覆盖；FocusedElement 在
+            // Chromium 上既慢又常停在只读 Document，直接跳过这次昂贵跨进程调用。
+            if (!isChromium && !isQt)
+            {
+                try
+                {
+                    var focused = AutomationElement.FocusedElement;
+                    if (focused is not null)
+                    {
+                        var info = focused.Current; // 同样一次快照，避免重复 .Current
+                        var type = info.ControlType;
+                        focusedType = type?.ProgrammaticName ?? "?";
+                        if (info.ProcessId != NmCompat.ProcessId
+                            && IsTextEntryTarget(focused, type)
+                            && RectContainsPoint(info.BoundingRectangle, x, y))
+                        {
+                            reason = $"点击{action}[{phase}]：焦点命中 {focusedType} pid={clickPid}";
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    focusedType = "err:" + ex.GetType().Name;
+                }
+            }
+
+            // 信号 3：前台焦点窗口本身可接收字符（Win32 层面，不依赖 UIA / 插入符）。
+            // 微信刚启动时 UIA 树和插入符都要几分钟才建好，但焦点窗口的类 / DLGC 是即时的。
+            var focusHwnd = hasFocusInfo ? focusInfo.hwndFocus : IntPtr.Zero;
+            var focusHit = false;
+            try
+            {
+                if (focusHwnd != IntPtr.Zero)
+                {
+                    focusClass = GetClassSafe(focusHwnd);
+                    NativeMethods.GetWindowThreadProcessId(focusHwnd, out var focusPid);
+                    // 焦点窗口必须覆盖点击坐标：否则同一进程里点了非输入区（按钮 / 列表 / 标题栏），
+                    // 焦点仍停在输入框上，DLGC 会把这里误判成输入意图。
+                    // 另外排除覆盖大半屏的容器窗口：这类窗口（桌面 / 资源管理器）的
+                    // DLGC_WANTCHARS 只是"键入定位"，不是文本输入框。
+                    if (focusPid == clickPid && WindowRectContainsPoint(focusHwnd, x, y)
+                        && !WindowCoversMostOfScreen(focusHwnd))
+                    {
+                        var result = UIntPtr.Zero;
+                        var ok = NativeMethods.SendMessageTimeout(
+                            focusHwnd, NativeMethods.WmGetDlgCode, UIntPtr.Zero, IntPtr.Zero,
+                            NativeMethods.SmtoAbortIfHung, 120, out result);
+                        if (ok != IntPtr.Zero)
+                        {
+                            focusDlgCode = (int)result.ToUInt32();
+                            focusHit = (focusDlgCode
+                                        & (NativeMethods.DlgcWantChars
+                                           | NativeMethods.DlgcHasSetSel
+                                           | NativeMethods.DlgcWantAllKeys)) != 0;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                focusClass = "err:" + ex.GetType().Name;
+            }
+
+            if (focusHit)
+            {
+                reason = $"点击{action}[{phase}]：焦点窗口命中 cls={focusClass} dlg={focusDlgCode} pid={clickPid}";
+                return true;
+            }
+
+            // 信号 4：前台可见插入符。Qt 自绘光标常不设 GUI_CARETBLINKING，
+            // 因此只要有 hwndCaret 且属于点击进程就认，不再强制闪烁标志。
+            // 但插入符必须在点击坐标附近——否则同进程其它输入框有插入符时会误弹。
+            if (!chatCaretHit && isChatQt)
+            {
+                chatCaretHit = IsChatCaretActive(clickPid, out chatCaretDiag);
+            }
+            caretHit = _settings.AutoPopupOnCaret
+                       && (HasForegroundCaret(clickPid, x, y) || chatCaretHit);
+            if (caretHit)
+            {
+                reason = $"点击{action}[{phase}]：插入符命中 pid={clickPid}";
+                return true;
+            }
+
+            // 信号 5（兜底，最慢）：焦点元素子树里藏的 Edit / 可写 ValuePattern。
+            // Qt 程序（微信 / QQ）把输入框映射成 Window，只能靠这个信号。
+            // Chromium（WorkBuddy / Edge）子树上百节点，即便有 250ms 时间预算，
+            // 一次 .Current 调用仍可能卡住 UI 线程数秒（日志里出现过近 10 秒间隔），
+            // 而它们的输入框已由信号 1 的 IsChromiumInlineEditor 覆盖。因此对 Chromium
+            // 直接跳过整棵子树遍历——这是「点击输入框半天才弹板」的主要元凶。
+            if (verbose && phase == "末探" && !isQt
+                && !IsChromiumWindowClass(clickWindowClass)
+                && !IsChromiumWindowClass(focusWindowClass))
+            {
+                string subtreeDesc;
+                if (SearchEditableSubtree(SafeFocusedElement(), x, y, out subtreeDesc))
+                {
+                    reason = $"点击{action}[{phase}]：焦点子树命中 {subtreeDesc} pid={clickPid}";
+                    return true;
+                }
+                if (subtreeDesc.Length > 0)
+                {
+                    ErrorLog.AppendLine($"点击{action}[{phase}]：焦点子树诊断 {subtreeDesc}");
+                }
+            }
+
+            if (verbose)
+            {
+                // action/phase 不要拼反：收起判断的 action 是「保持」、phase 是「收起」，
+                // 旧写法固定输出「点击弹出[收起]」会误导排查。
+                ErrorLog.AppendLine(
+                    $"点击{action}[{phase}]未命中：pid={clickPid} focused={focusedType} "
+                    + $"focusCls={focusClass} dlg={focusDlgCode} caret={caretHit} point={pointType}"
+                    + (isChatQt ? $" chatCaret={chatCaretDiag}" : string.Empty));
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.AppendException("点击输入框自动弹出判断", ex);
+            return false;
+        }
+    }
+
+    private static AutomationElement? SafeFocusedElement()
+    {
+        try
+        {
+            return AutomationElement.FocusedElement;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 在元素子树中有限深度搜索可输入控件。Qt / Chromium 程序常把输入框映射为
+    /// ControlType.Window，但子树里仍保留 Edit / 可写 ValuePattern。
+    /// desc 同时用于诊断：记录遍历到的控件类型，便于确认某程序能否被识别。
+    /// </summary>
+    private static bool SearchEditableSubtree(AutomationElement? root, int x, int y, out string desc)
+    {
+        desc = string.Empty;
+        if (root is null)
+        {
+            return false;
+        }
+
+        // 硬性时间预算：Chromium（WorkBuddy / Edge）的 UIA 树遍历单个节点的
+        // .Current 调用就可能卡住几百毫秒，40 个节点实测能阻塞 UI 线程 8 秒——
+        // 这正是「点击输入框半天没反应」的元凶。超时立即放弃，弹板交给更快的
+        // FromPoint 信号；微信 / QQ 这类 Qt 程序树小、遍历快，仍在预算内正常工作。
+        // 240ms 时微信（Qt）子树只遍历到 8 个节点就超时，还没走到真正的输入框，
+        // 导致"微信不弹"。微信树小、单节点很快，放宽到 700ms 仍不会像 Chromium
+        // 那样卡住数秒；Chromium 已在调用方整体跳过，不受影响。
+        var deadline = Stopwatch.StartNew();
+        const int TimeBudgetMs = 700;
+
+        try
+        {
+            var walker = TreeWalker.ControlViewWalker;
+            var seen = new List<string>();
+            var queue = new Queue<(AutomationElement Element, int Depth)>();
+            queue.Enqueue((root, 0));
+            var visited = 0;
+
+            while (queue.Count > 0 && visited < 90 && deadline.ElapsedMilliseconds < TimeBudgetMs)
+            {
+                var (element, depth) = queue.Dequeue();
+                visited++;
+
+                AutomationElement? child;
+                try
+                {
+                    var type = element.Current.ControlType;
+                    var name = element.Current.Name ?? string.Empty;
+                    if (seen.Count < 12)
+                    {
+                        seen.Add($"{type.ProgrammaticName}:{name}");
+                    }
+
+                    // 命中元素必须真的覆盖点击点。否则焦点窗口里任意一个隐藏 / 别处的
+                    // Edit（如工具栏搜索框）都会让整窗误判成输入框。
+                    if (element.Current.ProcessId != NmCompat.ProcessId
+                        && RectContainsPoint(element.Current.BoundingRectangle, x, y))
+                    {
+                        if (IsTextEntryTarget(element, type))
+                        {
+                            desc = type == ControlType.Edit
+                                ? $"{type.ProgrammaticName}:{name}"
+                                : $"ValuePattern:{name}";
+                            return true;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+
+                if (depth >= 8)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    child = walker.GetFirstChild(element);
+                    while (child is not null && deadline.ElapsedMilliseconds < TimeBudgetMs)
+                    {
+                        queue.Enqueue((child, depth + 1));
+                        child = walker.GetNextSibling(child);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 子树遍历失败不影响其它信号。
+                }
+            }
+
+            desc = string.Join(" | ", seen);
+        }
+        catch (Exception)
+        {
+            desc = string.Empty;
+        }
+
+        return false;
+    }
+
+    private static string GetClassSafe(IntPtr hwnd)
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder(128);
+            return NativeMethods.GetClassName(hwnd, sb, sb.Capacity) > 0
+                ? sb.ToString()
+                : "-";
+        }
+        catch (Exception)
+        {
+            return "-";
+        }
+    }
+
+    /// <summary>
+    /// 前台线程是否显示插入符。用 idThread=0 取前台线程（微软文档推荐的跨进程方式），
+    /// 要求插入符窗口属于点击进程且覆盖点击坐标——同一进程其它输入框有插入符时不能误弹。
+    /// 不强制 GUI_CARETBLINKING：Qt / 自绘输入框常不设该标志。
+    /// 优先用真实插入符矩形（带容差：点击瞬间 caret 可能停在文本中间而非点击处），
+    /// 取不到时退回 hwndCaret 窗口矩形。
+    /// </summary>
+    private static bool HasForegroundCaret(uint clickPid, int x, int y)
+    {
         var info = new NativeMethods.GUITHREADINFO
         {
             cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>(),
         };
-        if (!NativeMethods.GetGUIThreadInfo(threadId, ref info) || info.hwndCaret == IntPtr.Zero)
+        if (!NativeMethods.GetGUIThreadInfo(0, ref info) || info.hwndCaret == IntPtr.Zero)
         {
             return false;
         }
 
-        return point.X >= info.rcCaret.Left && point.X <= info.rcCaret.Right
-               && point.Y >= info.rcCaret.Top && point.Y <= info.rcCaret.Bottom;
+        if (NativeMethods.GetWindowThreadProcessId(info.hwndCaret, out var caretPid) == 0
+            || caretPid != clickPid)
+        {
+            return false;
+        }
+
+        // 微信的输入框是 Qt 自绘，插入符矩形与实际点击点能差出 200px 以上；
+        // 之前缩到 120px 导致微信完全识别不到输入意图。桌面图标误弹已由前置的
+        // 窗口类排除（SysListView32 / DirectUIHWND）和 DLGC 整屏容器排除解决，
+        // 不再需要靠缩小这个容差来挡，恢复 240px 以兼容 Qt。
+        const int caretMargin = 240;
+        var r = info.rcCaret;
+        if (r.Right > r.Left && r.Bottom > r.Top
+            && x >= r.Left - caretMargin && x <= r.Right + caretMargin
+            && y >= r.Top - caretMargin && y <= r.Bottom + caretMargin)
+        {
+            return true;
+        }
+
+        // rcCaret 无效（自绘控件常不填）时退回插入符窗口矩形。
+        return WindowRectContainsPoint(info.hwndCaret, x, y, 24);
+    }
+
+    /// <summary>
+    /// 聊天类 Qt（微信 / QQ）专用插入符判据。这类自绘输入框的插入符是 Qt 私有绘制的
+    /// 2x2 矩形，实测点击 (800,824) 时 hwndCaret 矩形却在 (367,653,369,655)，
+    /// 与点击点差 400+px，套 HasForegroundCaret 的 240px 邻近判断会永远落空——这正是
+    /// "微信点了不弹板"的根因。改为只看：前台线程存在可见插入符，且插入符窗口属于
+    /// 点击进程，不再要求位置邻近。桌面 / 任务栏误弹已由前置窗口类排除兜底，
+    /// 且调用方已限定 isChatQt 白名单进程，不会重新引入误判。
+    /// </summary>
+    private static bool IsChatCaretActive(uint clickPid, out string diag)
+    {
+        diag = string.Empty;
+        if (clickPid == 0)
+        {
+            diag = "pid=0";
+            return false;
+        }
+
+        try
+        {
+            var info = new NativeMethods.GUITHREADINFO
+            {
+                cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>(),
+            };
+            if (!NativeMethods.GetGUIThreadInfo(0, ref info) || info.hwndCaret == IntPtr.Zero)
+            {
+                diag = "hwndCaret=0";
+                return false;
+            }
+
+            if (NativeMethods.GetWindowThreadProcessId(info.hwndCaret, out var caretPid) == 0)
+            {
+                diag = "caretPid查询失败";
+                return false;
+            }
+
+            // 微信4.0：点击命中的是 Weixin 外壳进程，但真实输入框由 WeChatAppEx
+            // 子进程渲染，插入符窗口可能属于后者。因此除点击进程自身外，
+            // 还接受与点击进程同属一个聊天应用的兄弟进程（进程名前缀匹配）。
+            var hit = caretPid == clickPid || IsChatFamilyProcess(clickPid, caretPid);
+            diag = $"caretPid={caretPid} clickPid={clickPid} hit={hit}";
+            return hit;
+        }
+        catch (Exception ex)
+        {
+            diag = "err:" + ex.GetType().Name;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 两个进程是否属于同一个聊天应用家族（微信4.0 的 Weixin 外壳 + 多个 WeChatAppEx
+    /// 渲染子进程；QQ 的 QQ + QQNT）。用于放宽插入符归属：允许插入符落在兄弟进程。
+    /// </summary>
+    private static bool IsChatFamilyProcess(uint pidA, uint pidB)
+    {
+        if (pidA == pidB)
+        {
+            return true;
+        }
+
+        try
+        {
+            using var a = System.Diagnostics.Process.GetProcessById((int)pidA);
+            using var b = System.Diagnostics.Process.GetProcessById((int)pidB);
+            var na = a.ProcessName;
+            var nb = b.ProcessName;
+
+            // 微信家族：Weixin / WeChat / WeChatAppEx / WeChatBrowser
+            var wechat = new[] { "Weixin", "WeChat", "WeChatAppEx", "WeChatBrowser" };
+            if (wechat.Contains(na, StringComparer.OrdinalIgnoreCase)
+                && wechat.Contains(nb, StringComparer.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // QQ 家族：QQ / QQNT
+            var qq = new[] { "QQ", "QQNT" };
+            return qq.Contains(na, StringComparer.OrdinalIgnoreCase)
+                   && qq.Contains(nb, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>UIA 元素矩形是否覆盖屏幕坐标点（含容差，兼容 DIP / 物理像素与滞后布局）。</summary>
+    private static bool RectContainsPoint(Rect rect, int x, int y, double margin = 6)
+    {
+        if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0)
+        {
+            return false;
+        }
+
+        return x >= rect.X - margin && x <= rect.X + rect.Width + margin
+               && y >= rect.Y - margin && y <= rect.Y + rect.Height + margin;
+    }
+
+    /// <summary>Win32 窗口屏幕矩形是否覆盖坐标点（含容差）。</summary>
+    private static bool WindowRectContainsPoint(IntPtr hwnd, int x, int y, int margin = 6)
+    {
+        if (hwnd == IntPtr.Zero || !NativeMethods.IsWindow(hwnd))
+        {
+            return false;
+        }
+
+        if (!NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return false;
+        }
+
+        return x >= rect.Left - margin && x <= rect.Right + margin
+               && y >= rect.Top - margin && y <= rect.Bottom + margin;
+    }
+
+    /// <summary>元素是否暴露"可写"的 ValuePattern——Document 类型只有可写才算输入框。</summary>
+    private static bool IsWritableValueElement(AutomationElement element)
+    {
+        return element.TryGetCurrentPattern(ValuePattern.Pattern, out var pattern)
+               && pattern is ValuePattern value
+               && !value.Current.IsReadOnly;
     }
 
     /// <summary>按设置启停「点击文本框自动弹出 / 离开文本框自动收起」的焦点监听。</summary>
@@ -744,9 +1611,154 @@ public partial class App : Application
         _focusWatcher.Start();
     }
 
+    private void OnFocusWatcherTick(object? sender, EventArgs e)
+    {
+        // 这个 timer 只负责「焦点触发弹出」以及「键盘切换焦点时的兜底收起」。
+        // 鼠标点击引起的弹出 / 收起统一由点击钩子处理（IsClickOnInputTarget），
+        // 避免两套信号源互相打架。
+        //
+        // 稳态快速通道：Win32 前台进程查询是微秒级，而 UIA FocusedElement + .Current
+        // 是跨进程 COM 调用（实测轻目标 2.9ms、重目标可达 61ms，在 UI 线程执行）。
+        // 以下两种状态下，无论 UIA 返回什么，后续分支都会直接 return，可安全跳过：
+        //  1) 前台属于本进程；2) 面板已显示且前台仍是弹出时的目标进程。
+        var foreground = WindowInterop.GetForegroundWindow();
+        var foregroundPid = 0u;
+        if (foreground != IntPtr.Zero)
+        {
+            NativeMethods.GetWindowThreadProcessId(foreground, out var pid);
+            foregroundPid = pid;
+        }
+
+        if (foregroundPid == NmCompat.ProcessId
+            || (_padVisible && _autoPopupTargetPid != 0 && foregroundPid == _autoPopupTargetPid))
+        {
+            return;
+        }
+
+        // 二次早退：焦点弹出关闭且没有面板需要兜底收起时，UIA 的结果对后续两个分支
+        // 都不会产生影响。省掉每 400ms 一次跨进程 COM 调用（实测轻目标 3ms、重目标 70ms+），
+        // 避免打字过程中 UI 线程被周期性阻塞。
+        if (!_settings.AutoPopupOnFocus
+            && (!_watcherSawTextTarget || !_settings.HideOnFocusLeave || !_padVisible))
+        {
+            return;
+        }
+
+        AutomationElement? focused = null;
+        AutomationElement.AutomationElementInformation focusedInfo = default;
+        var focusedPid = 0u;
+        try
+        {
+            focused = AutomationElement.FocusedElement;
+            if (focused is not null)
+            {
+                // Current 每次访问都是一次 COM 跨进程调用，取一次复用给后续字段。
+                focusedInfo = focused.Current;
+                focusedPid = (uint)focusedInfo.ProcessId;
+            }
+        }
+        catch (Exception)
+        {
+            focused = null; // 部分控件不支持 UI Automation。
+        }
+
+        var isTextTarget = focused is not null && IsTextEntryTarget(focused);
+
+        // —— 弹出分支（仅「识别焦点」开启时）——
+        if (isTextTarget && focusedPid != NmCompat.ProcessId)
+        {
+            _watcherSawTextTarget = true;
+            if (!_settings.AutoPopupOnEditText || !_settings.AutoPopupOnFocus || _padVisible)
+            {
+                return;
+            }
+
+            var handle = IntPtr.Zero;
+            try
+            {
+                handle = new IntPtr(focusedInfo.NativeWindowHandle);
+            }
+            catch (Exception)
+            {
+                // 句柄不可用不影响其它判断。
+            }
+
+            if (handle != IntPtr.Zero && handle == _lastAutoPopupHandle)
+            {
+                return; // 同一个输入框，已弹过。
+            }
+
+            _lastAutoPopupHandle = handle;
+            var desc = focusedInfo.ControlType?.ProgrammaticName ?? "Edit";
+            ShowPadFromInputIntent($"焦点弹出：{desc} pid={focusedPid}");
+            return;
+        }
+
+        // —— 收起兜底分支 ——
+        // 收起一律交给点击钩子（HandleClickAwayFromText）基于实际点击坐标判断，
+        // 不用这里的 FocusedElement 类型：Chromium / 微信等自绘输入框点击后
+        // FocusedElement 会停在不可写的 Document / Window 上且没有系统 caret，
+        // 用它判断"焦点已离开"会把刚弹出的面板在 400ms 后立刻误收（用户实测）。
+        // 只有键盘 Tab 真正把焦点切到"另一个进程"时这里才兜底收起；同进程内
+        // 焦点类型跳变（如 WorkBuddy 的 Edit→Document）一律不收。
+        if (!_watcherSawTextTarget || !_settings.HideOnFocusLeave || !_padVisible)
+        {
+            return;
+        }
+
+        // 焦点仍在本进程（例如焦点跳回自己的面板 / 设置），不收。
+        if (focusedPid == NmCompat.ProcessId)
+        {
+            return;
+        }
+
+        // 目标进程未知时绝不收起。手动弹板（悬浮球 / 托盘 / 热键）时前台可能是桌面，
+        // CaptureForegroundWindow 会跳过 shell 窗口，CurrentTarget 仍是 None(pid=0)；
+        // 此时焦点 watcher 看到焦点在 explorer(pid=4300) 会误判成"跨进程离开"，
+        // 把刚弹出的面板在 400ms 内收掉——这就是"点悬浮球面板弹出立马关闭"的根因。
+        // 没有有效目标进程就无从判断"离开"，收起统一交给点击钩子按实际点击坐标处理。
+        if (_autoPopupTargetPid == 0)
+        {
+            return;
+        }
+
+        // 记录弹出时击中的目标进程；只有切到另一个进程才算真的离开。
+        // _autoPopupTargetPid 由 ShowPadFromInputIntent 在弹出时写入。
+        if (focusedPid == _autoPopupTargetPid)
+        {
+            return; // 还在弹出时的那个应用里（Chromium 焦点类型跳变很常见），保持。
+        }
+
+        if (HasAnyForegroundCaret())
+        {
+            return; // 前台还有插入符，视为仍在输入框。
+        }
+
+        // 手指正按在面板内 / 刚成功上屏的静默期内不收起：上屏会短暂改变焦点，
+        // 这时的跨进程焦点跳变是注入副作用，不是用户真的离开输入框。
+        if (ShouldSuppressHide())
+        {
+            return;
+        }
+
+        // 系统进程（csrss / ctfmon / dwm / ChsIME 等）不是用户的输入目标：
+        // 上屏 / 输入法切换时 UIA 的 FocusedElement 会瞬间落到这些进程上，
+        // 若据此判定“跨进程离开”就会把面板关掉（微信、WorkBuddy 均已实测）。
+        // 这是通用规则，不针对具体软件；真正的离开由点击钩子按坐标判断。
+        if (IsSystemProcess(focusedPid))
+        {
+            return;
+        }
+
+        _watcherSawTextTarget = false;
+        _lastAutoPopupHandle = IntPtr.Zero;
+        ErrorLog.AppendLine($"焦点离开收起(跨进程)：focused={(focused is null ? "null" : focused.Current.ControlType?.ProgrammaticName ?? "?")} pid={focusedPid} 弹出pid={_autoPopupTargetPid}");
+        PostToUi(HidePad);
+    }
+
     /// <summary>
-    /// 系统 / 输入法基础设施进程：没有用户可输入窗口，UIA 焦点落到它们是瞬态副作用，
-    /// 不能当作“用户切到别的应用”而收起面板。
+    /// 是否为系统 / 输入法基础设施进程。这些进程没有用户可输入窗口，
+    /// UIA 焦点落在它们是瞬态副作用，不能当作“用户切到别的应用”。
     /// </summary>
     private static bool IsSystemProcess(uint pid)
     {
@@ -766,109 +1778,431 @@ public partial class App : Application
         }
         catch (Exception)
         {
+            return false; // 进程已退出 / 取不到，保持原有判断。
+        }
+    }
+
+    /// <summary>前台线程是否存在任意可见插入符（不限定进程），用于收起前的二次确认。</summary>
+    private static bool HasAnyForegroundCaret()
+    {
+        var info = new NativeMethods.GUITHREADINFO
+        {
+            cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.GUITHREADINFO>(),
+        };
+        return NativeMethods.GetGUIThreadInfo(0, ref info)
+               && info.hwndCaret != IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// 判断元素是否是可输入文本的目标。只有三种可信信号：
+    /// 1) Edit 控件（标准输入框）；
+    /// 2) 可写 ValuePattern 的自定义输入框（Word / 浏览器输入框常映射到这里）；
+    /// 3) Document 且有可写 ValuePattern（真正可编辑的文档正文）。
+    /// 只读 Document（explorer 文件列表 / 网页正文 / WorkBuddy 展示区）与单纯的
+    /// TextPattern（任何静态文本都有）一律不算——这两类是"不是输入框也弹"的主因。
+    /// </summary>
+    /// <summary>
+    /// Chromium 系（WorkBuddy / Edge）单行输入框识别：这类 contenteditable 在 UIA 里
+    /// 暴露成无 ValuePattern、focusable=False 的 Custom 扁条，控件类型还会随输入状态在
+    /// Custom / Document / Text / Edit 间跳变，靠类型判断会时快时慢（收紧就慢、放松就误弹）。
+    /// 稳定特征：FromPoint 或其 2~3 层父链里有一个覆盖点击点的"扁条"（高 18~72、宽 ≥ 80）。
+    /// 正文 / 文件列表是大块 Document，不匹配这个几何特征，因此不会误弹。
+    /// 只走有限父链、不做子树遍历，微秒级，不影响响应速度。
+    /// </summary>
+    /// <summary>命中过的位置加入短时缓存；只记真正覆盖点击点的矩形，且中心以点击点为准。</summary>
+    private void RememberInputRegion(uint pid, string windowClass, Rect rect)
+    {
+        if (rect.IsEmpty || pid == 0 || rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        // 缓存矩形以命中的元素为准，但外扩 8px 覆盖 DPI / 滚动的微小偏差。
+        var item = new InputRegionCache(pid, windowClass,
+            (int)(rect.Left - 8), (int)(rect.Top - 8),
+            (int)(rect.Right + 8), (int)(rect.Bottom + 8),
+            NmCompat.TickCount64 + InputRegionTtlMs);
+
+        lock (_inputRegions)
+        {
+            // 同一位置重复命中时刷新过期时间，而不是无限追加。
+            for (var node = _inputRegions.First; node is not null; node = node.Next)
+            {
+                var old = node.Value;
+                if (old.Pid == pid && old.WindowClass == windowClass
+                    && Math.Abs(old.Left - item.Left) < 4 && Math.Abs(old.Top - item.Top) < 4)
+                {
+                    node.Value = item;
+                    _inputRegions.Remove(node);
+                    _inputRegions.AddLast(node);
+                    return;
+                }
+            }
+
+            _inputRegions.AddLast(item);
+            while (_inputRegions.Count > InputRegionMax)
+            {
+                _inputRegions.RemoveFirst();
+            }
+        }
+    }
+
+    /// <summary>最近 2 秒内、同进程同窗口类、且落在已命中矩形内的点击直接算输入意图。</summary>
+    private bool IsCachedInputRegion(uint pid, int x, int y)
+    {
+        if (!_settings.AutoPopupOnMouseClick && !_settings.AutoPopupOnTouchClick)
+        {
+            return false;
+        }
+
+        lock (_inputRegions)
+        {
+            var now = NmCompat.TickCount64;
+            // LinkedListNode 被 Remove 后 Next 会置空，必须先保存后继再删除，
+            // 否则链表头部出现过期项时整个遍历会提前中断，后续有效矩形被漏判。
+            var node = _inputRegions.First;
+            while (node is not null)
+            {
+                var next = node.Next;
+                var r = node.Value;
+                if (r.ExpiresAt <= now)
+                {
+                    _inputRegions.Remove(node);
+                    node = next;
+                    continue;
+                }
+                // 不强求窗口类完全一致：Chromium（WorkBuddy）同一输入框不同位置
+                // 点击命中的子窗口类名会在 Chrome_WidgetWin_1 / Chrome_RenderWidgetHostHWND
+                // 之间跳变，严格匹配会让预热缓存频繁落空。矩形本身已限定在真实输入框
+                // 范围内，同进程 + 落在矩形内足以判定，且不会跨到桌面/列表等非输入区。
+                if (r.Pid == pid
+                    && x >= r.Left && x <= r.Right && y >= r.Top && y <= r.Bottom)
+                {
+                    return true;
+                }
+
+                node = next;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 只把 I-beam 即时通道开放给 WorkBuddy 主窗口。Edge 网页正文、多文 DWMain
+    /// 也是 Chrome_WidgetWin_1 类，但点只读网页 / 候选列表时光标同样是 I-beam，
+    /// 不限定会重新引入误弹。WorkBuddy 顶层窗口标题恒为 "WorkBuddy"。
+    /// </summary>
+    private static bool IsWorkBuddyWindow(IntPtr hwnd)
+    {
+        try
+        {
+            // 顶层拥有者窗口的标题才是 "WorkBuddy"（点击点常落在渲染子窗口上）。
+            var root = NativeMethods.GetAncestor(hwnd, 2 /* GA_ROOT */);
+            if (root == IntPtr.Zero)
+            {
+                root = hwnd;
+            }
+            return WindowInterop.GetWindowTitle(root)
+                .Contains("WorkBuddy", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
             return false;
         }
     }
 
-    private void OnFocusWatcherTick(object? sender, EventArgs e)
+    /// <summary>
+    /// 判断点击点处的系统光标是否为 I-beam（可编辑文本标志）。这是多文式即时感知
+    /// 的外部等价物：一次 Win32 调用、约 0.01ms，比 UIA FromPoint 快两个数量级。
+    /// 要求光标就停在点击点附近，避免"鼠标已移开、光标形状属于别处"的误判。
+    /// </summary>
+    private static bool IsIBeamCursorAt(int x, int y)
     {
-        AutomationElement? focused;
-        AutomationElement.AutomationElementInformation focusedInfo;
         try
         {
-            focused = AutomationElement.FocusedElement;
-            // Current 每次访问都是一次 COM 跨进程调用，取一次复用给后续字段。
-            focusedInfo = focused?.Current ?? default;
-            if (focused is null || focusedInfo.ProcessId == NmCompat.ProcessId)
+            var ci = new NativeMethods.CURSORINFO
             {
-                return; // 自己的设置输入框 / 面板不触发自动弹出。
+                cbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.CURSORINFO>(),
+            };
+            if (!NativeMethods.GetCursorInfo(ref ci))
+            {
+                return false;
             }
+            // 光标位置允许 24px 容差：钩子回调到判断之间有几十毫秒，鼠标可能有微小移动。
+            if (Math.Abs(ci.ptScreenPos.X - x) > 24 || Math.Abs(ci.ptScreenPos.Y - y) > 24)
+            {
+                return false;
+            }
+            var ibeam = NativeMethods.LoadCursor(IntPtr.Zero, NativeMethods.IdcIBeam);
+            return ibeam != IntPtr.Zero && ci.hCursor == ibeam;
         }
         catch (Exception)
         {
-            return; // 部分控件不支持 UI Automation，跳过即可。
-        }
-
-        var isTextTarget = IsTextEntryTarget(focused);
-        var handle = IntPtr.Zero;
-        try
-        {
-            handle = new IntPtr(focusedInfo.NativeWindowHandle);
-        }
-        catch (Exception)
-        {
-            // 句柄可能不可用，但 ControlType / Pattern 仍可判断。
-        }
-
-        if (isTextTarget)
-        {
-            // 只要焦点曾经离开过文本框，再回到同一个输入框也应当重新弹出。
-            var reentered = !_watcherSawTextTarget;
-            _watcherSawTextTarget = true;
-            if (!_settings.AutoPopupOnEditText || !_settings.AutoPopupOnFocus || _padVisible)
-            {
-                return;
-            }
-
-            if (!reentered && handle == _lastAutoPopupHandle)
-            {
-                return;
-            }
-
-            _lastAutoPopupHandle = handle;
-            PostToUi(() => ShowPad(captureTarget: true));
-            return;
-        }
-
-        // 焦点离开输入框：只有在之前确实进入过文本框时才处理。
-        // 无论是否开启「离开自动收起」，都要清掉已弹出标记；否则回到同一个输入框时
-        // 会因为 handle 与 _lastAutoPopupHandle 相同而不再弹出。
-        // 直接用「任意非 Edit 焦点」判断会误关面板（Word / 浏览器文档区是 Document，
-        // 悬浮球打开面板后点任务栏也会被误判为离开文本框）。
-        if (_watcherSawTextTarget)
-        {
-            _watcherSawTextTarget = false;
-            _lastAutoPopupHandle = IntPtr.Zero;
-            // 系统进程（csrss / ctfmon 等）的焦点是上屏时的瞬态副作用，不代表用户离开。
-            if (IsSystemProcess((uint)focused.Current.ProcessId))
-            {
-                return;
-            }
-            // 手指在面板内 / 刚成功上屏的静默期内不收起：上屏会短暂改变焦点。
-            if (ShouldSuppressHide())
-            {
-                return;
-            }
-            if (_settings.HideOnFocusLeave && _padVisible)
-            {
-                PostToUi(HidePad);
-            }
+            return false;
         }
     }
 
+    /// <summary>鼠标移动节流：只把"停留了一会儿"的位置交给预热线程，避免高频事件堆积。</summary>
+    private void OnMouseMoved(object? sender, MouseMoveEventArgs e)
+    {
+        if (!_settings.AutoPopupOnEditText || !_settings.AutoPopupOnMouseClick)
+        {
+            return;
+        }
+        var now = NmCompat.TickCount64;
+        if (now - Volatile.Read(ref _lastWarmupAt) < WarmupIntervalMs)
+        {
+            return;
+        }
+        Volatile.Write(ref _lastWarmupAt, now);
+        _warmupQueue.Add((e.X, e.Y));
+    }
+
+    /// <summary>启动专用 STA 后台线程，异步做 FromPoint 命中并预热输入区域缓存。</summary>
+    private void StartInputRegionWarmup()
+    {
+        if (_warmupThread is not null)
+        {
+            return;
+        }
+        _warmupThread = new Thread(() =>
+        {
+            // UIAutomation 的 FromPoint 在 STA 线程上调用（线程模型在下方 SetApartmentState 设置）。
+            while (!_warmupQueue.IsCompleted)
+            {
+                // 鼠标移动事件入队（120ms 节流，点击前的实时预热不受影响）；
+                // 队列空时用低频心跳保底，覆盖「鼠标静止但焦点切换了输入框」。
+                // 缓存 TTL 为 30 秒，1 秒心跳只会让 Chromium 上 380ms~1.2s 的
+                // FromPoint 常驻占用 UIA 与 CPU，拖慢手写识别与面板绘制，故降到 3 秒。
+                (int X, int Y) target;
+                if (!_warmupQueue.TryTake(out var first, TimeSpan.FromMilliseconds(3000)))
+                {
+                    if (!NativeMethods.GetCursorPos(out var cur))
+                    {
+                        continue;
+                    }
+                    target = (X: cur.X, Y: cur.Y);
+                }
+                else
+                {
+                    target = (X: first.Item1, Y: first.Item2);
+                }
+                // FromPoint 在 Chromium 上可能耗时 1 秒，期间鼠标已移到别处。
+                // 丢弃队列里积压的旧位置，只处理最新坐标，避免预热落后于鼠标。
+                while (_warmupQueue.TryTake(out var newer))
+                {
+                    target = (X: newer.Item1, Y: newer.Item2);
+                }
+                try
+                {
+                    var hwnd = NativeMethods.WindowFromPoint(new NativeMethods.POINT { X = target.X, Y = target.Y });
+                    if (hwnd == IntPtr.Zero)
+                    {
+                        continue;
+                    }
+                    NativeMethods.GetWindowThreadProcessId(hwnd, out var pid);
+                    if (pid == 0 || pid == NmCompat.ProcessId
+                        || IsDefinitelyNonInputClass(WindowInterop.GetWindowClass(hwnd)))
+                    {
+                        continue;
+                    }
+
+                    // 慢调用放在这里（不阻塞 UI）。取到元素后只缓存几何矩形。
+                    var el = AutomationElement.FromPoint(new System.Windows.Point(target.X, target.Y));
+                    if (el is null)
+                    {
+                        continue;
+                    }
+                    var info = el.Current;
+                    var cls = WindowInterop.GetWindowClass(hwnd);
+                    if (info.ProcessId != NmCompat.ProcessId && IsTextEntryTarget(el, info.ControlType))
+                    {
+                        RememberInputRegion((uint)pid, cls, info.BoundingRectangle);
+                    }
+                    else if (IsChromiumInlineEditor(el, info.ProcessId, info.BoundingRectangle,
+                                 info.ControlType, IsChromiumWindowClass(cls), target.X, target.Y))
+                    {
+                        RememberInputRegion((uint)pid, cls, info.BoundingRectangle);
+                    }
+                }
+                catch (Exception)
+                {
+                    // 预热失败无副作用，点击时仍走原有判断。
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "LitheTouch-InputWarmup",
+        };
+        try { _warmupThread.SetApartmentState(System.Threading.ApartmentState.STA); } catch { }
+        _warmupThread.Start();
+    }
+
     /// <summary>
-    /// 判断焦点元素是否是可输入文本的目标。除 Edit 外，还包括文档类控件
-    /// （Word / 浏览器输入框常暴露为 Document）以及可写 ValuePattern 的自定义输入框。
+    /// 明确不可能承载文本输入的窗口类。桌面 / 资源管理器的 SysListView32、
+    /// DirectUIHWND 会返回 DLGC_WANTCHARS（"键入定位"，不是输入文本），
+    /// 且窗口矩形覆盖大半屏幕，是所有"点图标也弹板"误判的源头。
     /// </summary>
+    private static bool IsDefinitelyNonInputClass(string cls)
+    {
+        if (string.IsNullOrEmpty(cls))
+        {
+            return false;
+        }
+
+        return cls is "Progman" or "WorkerW" or "SHELLDLL_DefView" or "SysListView32"
+            or "SysTreeView32" or "DirectUIHWND" or "#32768" or "Shell_TrayWnd"
+            or "tooltips_class32";
+    }
+
+    /// <summary>窗口是否覆盖主屏绝大部分区域（桌面 / 最大化容器），用于 DLGC 兜底排除。</summary>
+    private static bool WindowCoversMostOfScreen(IntPtr hwnd)
+    {
+        if (!NativeMethods.GetWindowRect(hwnd, out var rect))
+        {
+            return false;
+        }
+
+        var width = rect.Right - rect.Left;
+        var height = rect.Bottom - rect.Top;
+        // GetWindowRect 返回物理像素，必须用 GetSystemMetrics 取物理屏幕尺寸；
+        // SystemParameters 是 DIP，在 125%/150% 缩放下会把大窗口误判成整屏容器。
+        const int SM_CXSCREEN = 0;
+        const int SM_CYSCREEN = 1;
+        return width >= NativeMethods.GetSystemMetrics(SM_CXSCREEN) - 40
+               && height >= NativeMethods.GetSystemMetrics(SM_CYSCREEN) - 120;
+    }
+
+    private static bool IsChromiumWindowClass(string windowClass)
+    {
+        return windowClass.Contains("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase)
+            || windowClass.Contains("Chrome_RenderWidgetHost", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Qt 自绘窗口类（微信 / QQ / 多文主窗）：UIA 树里输入框不可见，只能靠插入符。</summary>
+    private static bool IsQtWindowClass(string windowClass)
+    {
+        return windowClass.StartsWith("Qt", StringComparison.OrdinalIgnoreCase)
+            || windowClass.Contains("Qt5", StringComparison.OrdinalIgnoreCase)
+            || windowClass.Contains("Qt6", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 聊天类 Qt 程序（微信 / QQ）：这类窗口虽是 Qt 自绘，但其输入框能被 UIA 的
+    /// FromPoint / FocusedElement 识别；过去和「多文」一样被 isQt 一刀切跳过，
+    /// 导致 DLGC=0、caret=False 时六路信号全灭、微信完全不弹板。
+    /// 这里按进程名精确放行，其它 Qt（DWMain/DWRegister 等多文进程）仍保留跳过。
+    /// 进程名查询失败时返回 false（保守：维持原跳过行为，不改变未知程序）。
+    /// </summary>
+    private static bool IsChatQtProcess(uint pid)
+    {
+        if (pid == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            using var proc = System.Diagnostics.Process.GetProcessById((int)pid);
+            var name = proc.ProcessName;
+            return name is "Weixin" or "WeChat" or "QQ" or "QQNT";
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsChromiumInlineEditor(
+        AutomationElement fromPoint, int processId, Rect rect, ControlType type,
+        bool isChromium, int x, int y)
+    {
+        // 限定 Chromium 系内核，避免对 explorer / Java AWT / Qt 误用这个几何规则。
+        // 两个类名任一命中即可：点击点窗口在输入框不同位置会变（渲染子进程 /
+        // 容器窗口），而焦点窗口 Chrome_WidgetWin_1 恒定，是更可靠的兜底判据。
+        if (!isChromium || processId == NmCompat.ProcessId)
+        {
+            return false;
+        }
+
+        try
+        {
+            var current = fromPoint;
+            var currentRect = rect;
+            var currentType = type;
+            for (var depth = 0; depth <= 3 && current is not null; depth++)
+            {
+                rect = currentRect;
+                type = currentType;
+                var covers = RectContainsPoint(rect, x, y);
+                // 扁条几何：WorkBuddy 多行输入框的 UIA 高度实测能超过 120，
+                // 旧上限 120 会让首探落空、要等 UIA 刷新（约 700ms）才命中。
+                // 放宽到 12~200、宽度 ≥40。曾加过「宽 ≥ 高×2.5」想排除按钮，
+                // 结果 WorkBuddy 输入框宽度不够反而首探落空、明显变慢，故去掉；
+                // 按钮 / 图标不会带可写 ValuePattern，由 IsTextEntryTarget 挡住。
+                var isStrip = rect.Height >= 12 && rect.Height <= 200 && rect.Width >= 40;
+                if (covers && isStrip
+                    && (type == ControlType.Custom || type == ControlType.Edit
+                        || type == ControlType.Text || type == ControlType.Group))
+                {
+                    return true;
+                }
+
+                current = TreeWalker.ControlViewWalker.GetParent(current);
+                if (current is not null)
+                {
+                    var ancestor = current.Current; // 每层只取一次快照
+                    currentRect = ancestor.BoundingRectangle;
+                    currentType = ancestor.ControlType;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 父链遍历失败不影响其它信号。
+        }
+        return false;
+    }
+
     private static bool IsTextEntryTarget(AutomationElement element)
     {
         try
         {
-            var type = element.Current.ControlType;
-            if (type == ControlType.Edit || type == ControlType.Document)
+            return IsTextEntryTarget(element, element.Current.ControlType);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 是否是可输入目标。Edit 直接算；其它控件（含 Qt / Chromium 自绘输入框）
+    /// 以「可写 ValuePattern」为准。只读文档 / 列表项不带可写 ValuePattern，不会命中；
+    /// 桌面 / 资源管理器的窗口类已在前置步骤排除，因此这里放宽不会造成误弹。
+    /// </summary>
+    private static bool IsTextEntryTarget(AutomationElement element, ControlType? type)
+    {
+        try
+        {
+            if (type == ControlType.Edit)
             {
                 return true;
             }
 
-            if (element.TryGetCurrentPattern(ValuePattern.Pattern, out var valuePattern)
-                && valuePattern is ValuePattern value
-                && !value.Current.IsReadOnly)
+            // 明确不可输入的控件直接排除，避免按钮 / 菜单项带 ValuePattern 时误判。
+            if (type == ControlType.Button || type == ControlType.MenuItem
+                || type == ControlType.TabItem || type == ControlType.ListItem
+                || type == ControlType.TreeItem || type == ControlType.HeaderItem
+                || type == ControlType.CheckBox || type == ControlType.RadioButton
+                || type == ControlType.ComboBox || type == ControlType.Slider
+                || type == ControlType.ScrollBar || type == ControlType.ProgressBar)
             {
-                return true;
+                return false;
             }
 
-            return element.TryGetCurrentPattern(TextPattern.Pattern, out var textPattern)
-                && textPattern is not null;
+            return IsWritableValueElement(element);
         }
         catch (Exception)
         {
@@ -919,7 +2253,8 @@ public partial class App : Application
         ball.HideOnFocusLeaveProvider = () => _settings.HideOnFocusLeave;
         ball.Moved += OnBallMoved;
         ball.SetIconTone(_settings.IconTone);
-        ball.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale, _settings.FloatingBallShape);
+        ball.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale,
+            _settings.FloatingBallShape, _settings.FloatingBallIcon);
         _ball = ball;
 
         // 悬浮球常驻显示；不再提供"隐藏悬浮球"开关，临时隐藏交给托盘「闲时隐藏」。
@@ -1354,8 +2689,10 @@ public partial class App : Application
         // 面板尺寸走 ResizePanel（带 clamp + 布局刷新），其余视觉字段交给轻量刷新。
         _padViewModel.ApplyVisualPreview(_settings);
         _ball?.SetIconTone(_settings.IconTone);
-        _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale, _settings.FloatingBallShape);
+        _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale,
+            _settings.FloatingBallShape, _settings.FloatingBallIcon);
         _tray?.SetIconTone(_settings.IconTone);
+        _tray?.SetIconStyle(_settings.FloatingBallIcon);
     }
 
     private void ApplySettings(AppSettings settings)
@@ -1390,8 +2727,10 @@ public partial class App : Application
         _tray?.UpdateHotkeyText(_settings.Hotkey);
         // 图标配色：悬浮球与托盘按同一个 tone 同步切换。
         _ball?.SetIconTone(_settings.IconTone);
-        _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale, _settings.FloatingBallShape);
+        _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale,
+            _settings.FloatingBallShape, _settings.FloatingBallIcon);
         _tray?.SetIconTone(_settings.IconTone);
+        _tray?.SetIconStyle(_settings.FloatingBallIcon);
         _tray?.SetTrayVisible(_settings.ShowTrayIcon);
         UpdateKeyboardHook();
         UpdateFocusWatcher();

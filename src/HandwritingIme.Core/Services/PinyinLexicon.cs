@@ -23,6 +23,9 @@ public sealed class PinyinLexicon
     private readonly IReadOnlyDictionary<string, long> _syllableFrequencies;
     // 中文联想：首字 → 以该字开头的多字词（按词频降序）。上屏后按末字查词组。
     private readonly Dictionary<char, LexiconWord[]> _associationIndex;
+    // 查询热路径的预计算分数：避免每个候选词每次按键都重算 Log10 / 逐字求和。
+    private readonly double[] _baseScores;
+    private readonly double[] _characterBonuses;
 
     private PinyinLexicon(
         List<LexiconWord> words,
@@ -80,6 +83,26 @@ public sealed class PinyinLexicon
             });
             _associationIndex[group.Key] = list.ToArray();
         }
+
+        _baseScores = new double[words.Count];
+        _characterBonuses = new double[words.Count];
+        for (var index = 0; index < words.Count; index++)
+        {
+            var word = words[index];
+            _baseScores[index] = Math.Log10(1 + word.Frequency) * 10;
+            if (word.Text.Length == 0)
+            {
+                continue;
+            }
+
+            var sum = 0d;
+            foreach (var character in word.Text)
+            {
+                sum += Math.Log10(1 + _characterFrequencies.GetValueOrDefault(character));
+            }
+
+            _characterBonuses[index] = sum / word.Text.Length * 5.5;
+        }
     }
 
     /// <summary>
@@ -115,6 +138,10 @@ public sealed class PinyinLexicon
 
     internal int CharacterFrequency(char character)
         => _characterFrequencies.GetValueOrDefault(character);
+
+    internal double BaseScore(int wordId) => _baseScores[wordId];
+
+    internal double CharacterBonus(int wordId) => _characterBonuses[wordId];
 
     internal int FindSyllable(string syllable) => _syllableIds.TryGetValue(syllable, out var id) ? id : -1;
 
@@ -166,33 +193,40 @@ public sealed class PinyinLexicon
             syllableTexts.Add(pair.Key);
         }
 
-        // 先读入全部词条（40 万行，一次性驻留内存，加载完即可释放局部变量）。
+        // 先读入并解析全部词条（40 万行，一次性驻留内存，加载完即可释放局部变量）。
         // 之所以分两遍：词库里部分词组的多音字标的是冷僻异读（如「手机」= shou wei、
         // 「但是」= tan ti），按正确拼音查不到。单字条目的词频反映常用读音，
         // 第一遍统计「字 → 最高频读音」，第二遍给词组额外注册一套正确读音索引。
-        var lines = new List<string>();
+        // 解析结果只做一次 Split，第二遍直接复用，省去 40 万次重复切分与分配。
+        var parsed = new List<ParsedRow>();
         while ((line = lexicon.ReadLine()) is not null)
         {
-            lines.Add(line);
+            var parts = line.Split('\t');
+            if (parts.Length < 3 || parts[0].Length == 0 || !int.TryParse(parts[1], out var frequency))
+            {
+                continue;
+            }
+
+            var rowSyllables = parts[2].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (rowSyllables.Length == 0)
+            {
+                continue;
+            }
+
+            parsed.Add(new ParsedRow(parts[0], frequency, parts[2], rowSyllables));
         }
 
         var primaryReading = new Dictionary<char, string>();
         var bestFreq = new Dictionary<char, int>();
-        foreach (var row in lines)
+        foreach (var row in parsed)
         {
-            var p = row.Split('\t');
-            if (p.Length < 3 || p[0].Length != 1 || !int.TryParse(p[1], out var freq))
+            if (row.Word.Length != 1 || row.RawFrequency <= bestFreq.GetValueOrDefault(row.Word[0]))
             {
                 continue;
             }
-            foreach (var reading in p[2].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (freq > bestFreq.GetValueOrDefault(p[0][0]))
-                {
-                    bestFreq[p[0][0]] = freq;
-                    primaryReading[p[0][0]] = reading;
-                }
-            }
+
+            bestFreq[row.Word[0]] = row.RawFrequency;
+            primaryReading[row.Word[0]] = row.Syllables[0];
         }
 
         var words = new List<LexiconWord>();
@@ -201,27 +235,16 @@ public sealed class PinyinLexicon
         var trie = new TokenTrie();
         var abbreviationTrie = new TokenTrie();
 
-        foreach (var line2 in lines)
+        foreach (var row in parsed)
         {
-            var parts = line2.Split('\t');
-            if (parts.Length < 3 || parts[0].Length == 0 || !int.TryParse(parts[1], out var frequency))
+            var word = row.Word;
+            var syllablesOfWord = row.Syllables;
+            if (!variants.Add((word, row.Pinyin)))
             {
                 continue;
             }
 
-            var word = parts[0];
-            var syllablesOfWord = parts[2].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (syllablesOfWord.Length == 0)
-            {
-                continue;
-            }
-
-            if (!variants.Add((word, parts[2])))
-            {
-                continue;
-            }
-
-            var wordId = GetOrAddWord(words, wordIds, word, Math.Max(1, frequency));
+            var wordId = GetOrAddWord(words, wordIds, word, Math.Max(1, row.RawFrequency));
             if (TryBuildKeys(syllablesOfWord, syllableIds, out var keys, out var abbreviationKeys))
             {
                 trie.Add(keys, wordId, words[wordId].Frequency);
@@ -243,7 +266,21 @@ public sealed class PinyinLexicon
                     }
                     common[i] = reading;
                 }
-                if (allFound && !string.Join(" ", common).Equals(parts[2], StringComparison.Ordinal)
+
+                var sameAsOriginal = allFound && common.Length == syllablesOfWord.Length;
+                if (sameAsOriginal)
+                {
+                    for (var i = 0; i < common.Length; i++)
+                    {
+                        if (!string.Equals(common[i], syllablesOfWord[i], StringComparison.Ordinal))
+                        {
+                            sameAsOriginal = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (allFound && !sameAsOriginal
                     && TryBuildKeys(common, syllableIds, out var commonKeys, out _))
                 {
                     // 常用读音索引的权重略低，保持词库原标注优先，避免改变已有正确候选的顺序。
@@ -343,5 +380,24 @@ public sealed class PinyinLexicon
         }
 
         return true;
+    }
+
+    private readonly struct ParsedRow
+    {
+        public ParsedRow(string word, int rawFrequency, string pinyin, string[] syllables)
+        {
+            Word = word;
+            RawFrequency = rawFrequency;
+            Pinyin = pinyin;
+            Syllables = syllables;
+        }
+
+        public string Word { get; }
+
+        public int RawFrequency { get; }
+
+        public string Pinyin { get; }
+
+        public string[] Syllables { get; }
     }
 }

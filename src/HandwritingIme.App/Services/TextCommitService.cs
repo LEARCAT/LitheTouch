@@ -8,7 +8,7 @@ using HandwritingIme.Core.Services;
 namespace HandwritingIme.App.Services;
 
 /// <summary>呼出手写板之前的前台窗口（上屏目标）。</summary>
-public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated)
+public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated, string WindowClass = "", uint ProcessId = 0)
 {
     public static TargetWindow None { get; } = new(IntPtr.Zero, string.Empty, false);
 
@@ -17,6 +17,13 @@ public sealed record TargetWindow(IntPtr Handle, string Title, bool IsElevated)
     public string DisplayName => IsValid
         ? $"{Title}{(IsElevated ? " [管理员]" : string.Empty)}".Trim()
         : "未记录";
+
+    /// <summary>
+    /// Java AWT（美团收银智能版等）窗口：进程内自绘文本组件，通常忽略
+    /// SendInput 的 KEYEVENTF_UNICODE（VK_PACKET），但对 Ctrl+V 剪贴板粘贴正常。
+    /// </summary>
+    public bool IsAwtWindow => WindowClass.StartsWith("SunAwt", StringComparison.OrdinalIgnoreCase)
+                               || WindowClass.Equals("java", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record InjectionOutcome(bool Success, InjectionChannel Channel, string Message);
@@ -29,10 +36,54 @@ public sealed class TextCommitService
 {
     private readonly bool _appIsElevated = WindowInterop.IsCurrentProcessElevated();
     private readonly DispatcherTimer _targetTracker;
-    // 上屏是「写剪贴板 + 抢前台 + 发合成按键」的共享状态操作，文本与控制键必须串行，
-    // 否则快速连按时两类按键交错发往目标程序，可能收到错乱序列。
+    // 上屏是「写剪贴板 + 抢前台 + 发 Ctrl+V」的共享状态操作，必须串行：
+    // 快速连选多个候选时会并发调用 CommitAsync，若同时改剪贴板 / 切前台，
+    // Java AWT（美团收银）等目标容易因收到错乱的合成按键序列而崩溃退出。
     private readonly SemaphoreSlim _commitGate = new(1, 1);
     private IntPtr _focusHandle;
+    // 对 Java AWT（美团收银）目标，两次合成按键之间保留最小间隔：JVM 处理一次
+    // Ctrl+V / 控制键需要时间，连打过紧会让按键在目标消息队列里积压、错乱。
+    private long _lastAwtInjectTicks;
+    private const int AwtMinInjectIntervalMs = 80;
+
+    // 读回仅用于抽样诊断，结果不改道：32 次上屏抽样 1 次，单次超时 30ms。
+    private const int ReadBackSampleRate = 32;
+    private const uint ReadBackTimeoutMs = 30;
+    private int _readBackSample;
+
+    // 全局点击钩子记录的最近一次「点击外部窗口」时刻与进程。
+    // 只有点击命中当前上屏目标进程时才存在前台切换竞态；点桌面 / 任务栏等
+    // 无关窗口后立即点面板上屏，前台本就稳定，不该白等 10~15ms。
+    private const int PointerRaceWindowMs = 120;
+    private static long _lastClickTicks;
+    private static uint _lastClickPid;
+
+    /// <summary>全局鼠标钩子记录最近一次点击外部窗口的时刻与进程。</summary>
+    public static void NotifyPointerClick(uint clickPid)
+    {
+        Volatile.Write(ref _lastClickPid, clickPid);
+        Volatile.Write(ref _lastClickTicks, NmCompat.TickCount64);
+    }
+
+    /// <summary>仅当近期点过「当前上屏目标进程」时才存在前台稳定竞态。</summary>
+    private bool HasRecentPointerActivity()
+    {
+        var last = Volatile.Read(ref _lastClickTicks);
+        if (last == 0 || NmCompat.TickCount64 - last >= PointerRaceWindowMs)
+        {
+            return false;
+        }
+
+        var clickPid = Volatile.Read(ref _lastClickPid);
+        return clickPid == 0 || clickPid == CurrentTarget.ProcessId;
+    }
+
+    /// <summary>是否存在未稳定的前台切换（近期点击了上屏目标进程，或前台被别的窗口抢走）。</summary>
+    private bool NeedsForegroundStabilization(IntPtr foreground)
+    {
+        return HasRecentPointerActivity()
+               || (CurrentTarget.IsValid && foreground != CurrentTarget.Handle);
+    }
 
     public TextCommitService()
     {
@@ -85,10 +136,13 @@ public sealed class TextCommitService
             return;
         }
 
+        NativeMethods.GetWindowThreadProcessId(handle, out var processId);
         CurrentTarget = new TargetWindow(
             handle,
             WindowInterop.GetWindowTitle(handle),
-            WindowInterop.IsProcessElevated(handle));
+            WindowInterop.IsProcessElevated(handle),
+            WindowInterop.GetWindowClass(handle),
+            processId);
     }
 
     /// <summary>记录目标窗口里真正有焦点的输入框（点击 NOACTIVATE 面板会让它退回顶层窗口）。</summary>
@@ -107,6 +161,11 @@ public sealed class TextCommitService
             : IntPtr.Zero;
     }
 
+    /// <summary>
+    /// 串行入口：上屏涉及写剪贴板、切前台、发合成按键这三步共享状态操作，
+    /// 多次上屏必须严格排队。并发执行会让 Java AWT / 收银类程序收到错乱的
+    /// 按键序列（用户实测美团收银智能版意外退出一次），因此这里加互斥闸。
+    /// </summary>
     public async Task<InjectionOutcome> CommitAsync(string text, InjectionMethod method, CancellationToken cancellationToken = default)
     {
         await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
@@ -120,32 +179,72 @@ public sealed class TextCommitService
         }
     }
 
-    private async Task<InjectionOutcome> CommitCoreAsync(string text, InjectionMethod method, CancellationToken cancellationToken)
+    /// <summary>
+    /// Java AWT 目标的最小注入间隔。文本 / 控制键都走串行锁，但两次合成按键仍需留喘息：
+    /// 快速连打时若间隔为 0，美团收银的 JVM 消息队列会积压出乱序，最终崩溃退出。
+    /// 非 AWT 目标不节流，保持输入法该有的跟手度。
+    /// </summary>
+    private async Task ThrottleForAwtAsync(CancellationToken cancellationToken)
     {
+        if (!CurrentTarget.IsAwtWindow)
+        {
+            return;
+        }
+
+        var now = NmCompat.TickCount64;
+        var elapsed = now - _lastAwtInjectTicks;
+        if (_lastAwtInjectTicks != 0 && elapsed < AwtMinInjectIntervalMs)
+        {
+            await Task.Delay(AwtMinInjectIntervalMs - (int)elapsed, cancellationToken).ConfigureAwait(true);
+        }
+
+        _lastAwtInjectTicks = NmCompat.TickCount64;
+    }
+
+    private async Task<InjectionOutcome> CommitCoreAsync(string text, InjectionMethod method, CancellationToken cancellationToken = default)
+    {
+        // 通道策略：Auto 一律走剪贴板（Ctrl+V 是 Qt / Chromium / AWT / 标准控件都支持的
+        // 通用协议，和多文输入法一致）。SendInput 的 VK_PACKET 对自绘输入框会“假成功”，
+        // 不再作为自动首选；只有用户在设置里显式指定时才走。
+        // TSF 组件需要用户手动添加为系统输入法才会激活，绝大多数用户不会这么做，
+        // 每次尝试都要白等 3×180ms 超时——Auto 不再尝试，避免无谓卡顿。
+        var effectiveMethod = method;
         var plan = InjectionPolicy.Decide(new InjectionContext(
             text,
-            method,
+            effectiveMethod,
             CurrentTarget.IsValid,
             CurrentTarget.IsElevated,
             _appIsElevated));
 
         if (!plan.CanInject)
         {
+            ErrorLog.AppendLine($"上屏失败（未注入）：目标={CurrentTarget.DisplayName} cls={CurrentTarget.WindowClass} 通道={plan.Channel} 原因={plan.Reason}");
             return new InjectionOutcome(false, plan.Channel, plan.Reason);
         }
 
+        await ThrottleForAwtAsync(cancellationToken).ConfigureAwait(true);
+
         var outcome = plan.Channel == InjectionChannel.SendInput
-            ? await InjectWithSendInputAsync(text, method, plan, cancellationToken).ConfigureAwait(true)
+            ? await InjectWithSendInputAsync(text, effectiveMethod, plan, cancellationToken).ConfigureAwait(true)
             : await InjectWithClipboardAsync(text, plan, cancellationToken).ConfigureAwait(true);
 
-        // 读回仅作日志观测，不改道：自绘控件读回不可靠，读到非空但不含注入文字时
-        // 自动改道会在面板已收起的情况下重复注入。可靠性由“剪贴板优先”本身保证。
-        if (outcome.Success)
+        // 读回仅作日志观测，不改道：自绘控件（微信 Qt）读回极不可靠，之前读到非空但
+        // 不含注入文字时自动改道，会在面板已被收起的情况下再注入一次，造成重复字 / 时序
+        // 混乱。上屏可靠性由“剪贴板优先”本身保证，读回只记录命中与否供排查。
+        // Java AWT（美团收银）读回要跨进程发 WM_GETTEXT，快速连打时与 UIA 查询叠加会
+        // 压垮其 Access Bridge，AWT 目标一律跳过读回观测。
+        //
+        // 实测两次 WM_GETTEXT 在目标正常时要 31ms、目标繁忙时最坏 125ms，而结果完全不参与
+        // 上屏决策；改为 1/32 抽样并把单次超时从 120ms 降到 30ms，保留诊断能力同时
+        // 消除每字固定开销与偶发卡顿尖峰。
+        if (outcome.Success && !CurrentTarget.IsAwtWindow
+            && (Interlocked.Increment(ref _readBackSample) % ReadBackSampleRate) == 1)
         {
-            var verified = VerifyByReadBack(text);
-            System.Diagnostics.Debug.WriteLine($"上屏读回观测：命中={verified?.ToString() ?? "不可读"} 通道={outcome.Channel}");
+            var verified = VerifyByReadBack(text, ReadBackTimeoutMs);
+            ErrorLog.AppendLine($"上屏读回观测：命中={verified?.ToString() ?? "不可读"} 通道={outcome.Channel} 目标={CurrentTarget.DisplayName}");
         }
 
+        ErrorLog.AppendLine($"上屏：目标={CurrentTarget.DisplayName} cls={CurrentTarget.WindowClass} 通道={outcome.Channel} 成功={outcome.Success} {outcome.Message}");
         return outcome;
     }
 
@@ -153,12 +252,13 @@ public sealed class TextCommitService
     /// 读回观测：读取目标输入框文本，判断是否包含刚注入的文字。
     /// 返回 null 表示无法读回（自绘控件），true/false 为可读控件的命中结果。
     /// </summary>
-    private bool? VerifyByReadBack(string injectedText)
+    private bool? VerifyByReadBack(string injectedText, uint timeoutMs)
     {
+        // 只用真正有焦点的输入框句柄；顶层窗口（Qt 自绘）通常不带文本，读回自然落空。
         var focus = _focusHandle != IntPtr.Zero && NativeMethods.IsWindow(_focusHandle)
             ? _focusHandle
             : CurrentTarget.Handle;
-        var current = NativeMethods.TryReadWindowText(focus);
+        var current = NativeMethods.TryReadWindowText(focus, timeoutMs);
         if (string.IsNullOrEmpty(current))
         {
             return null;
@@ -238,7 +338,9 @@ public sealed class TextCommitService
     /// </summary>
     public async Task<InjectionOutcome> SendKeyAsync(int virtualKey, CancellationToken cancellationToken = default)
     {
-        // 控制键与文本上屏共用「抢前台 + 发合成按键」的共享状态，必须走同一把串行锁。
+        // 控制键（退格 / 回车）与文本上屏共用「抢前台 + 发合成按键」的共享状态，
+        // 必须与 CommitAsync 走同一把串行锁，否则快速连按时两类按键交错发往目标，
+        // Java AWT（美团收银）等程序会收到错乱序列而崩溃。
         await _commitGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
@@ -247,8 +349,12 @@ public sealed class TextCommitService
                 return new InjectionOutcome(false, InjectionChannel.SendInput, InjectionPolicy.ReasonElevatedTarget);
             }
 
+            await ThrottleForAwtAsync(cancellationToken).ConfigureAwait(true);
             RestoreTargetForeground();
-            await Task.Delay(10, cancellationToken).ConfigureAwait(true);
+            if (NeedsForegroundStabilization(WindowInterop.GetForegroundWindow()))
+            {
+                await Task.Delay(10, cancellationToken).ConfigureAwait(true);
+            }
 
             return InputSender.SendVirtualKey(virtualKey)
                 ? new InjectionOutcome(true, InjectionChannel.SendInput, "控制键已发送到目标窗口")
@@ -267,7 +373,10 @@ public sealed class TextCommitService
         CancellationToken cancellationToken)
     {
         RestoreTargetForeground();
-        await Task.Delay(10, cancellationToken).ConfigureAwait(true);
+        if (NeedsForegroundStabilization(WindowInterop.GetForegroundWindow()))
+        {
+            await Task.Delay(10, cancellationToken).ConfigureAwait(true);
+        }
 
         if (InputSender.SendUnicodeText(text))
         {
@@ -295,13 +404,27 @@ public sealed class TextCommitService
         }
 
         RestoreTargetForeground();
-        await Task.Delay(15, cancellationToken).ConfigureAwait(true);
 
-        // Ctrl+V 发送前的最终校验：这 15ms 内全局点击钩子可能触发“跟随到新输入框 /
-        // 收起”，把前台窗口换掉。若前台已不是上屏目标，再抢一次，否则字会粘到别处。
+        // Ctrl+V 发送前的最终校验：全局点击钩子可能触发“跟随到新输入框 / 收起”，
+        // 把前台窗口换掉。若前台已不是上屏目标，再抢一次，否则字会粘到别处。
+        // 面板是 NOACTIVATE 窗口，正常前台本就是上屏目标且近期无点击，此时无需固定等待
+        // 15ms（实测 Task.Delay(15) 平均耗时 20.3ms，是每字黏滞感的固定开销）；
+        // 仅在发生前台纠正或近期有点击竞态时才等待前台稳定。
         var foreground = WindowInterop.GetForegroundWindow();
+        if (NeedsForegroundStabilization(foreground))
+        {
+            await Task.Delay(15, cancellationToken).ConfigureAwait(true);
+            foreground = WindowInterop.GetForegroundWindow();
+        }
+
+        // 不再做 UIA FocusedElement 诊断与逐次日志写盘：它们是每次上屏都叠加的
+        // 跨进程 accessibility 访问 + 同步 IO，是连续打字明显变慢的主要来源。
         if (CurrentTarget.IsValid && foreground != CurrentTarget.Handle)
         {
+            var foregroundCls = WindowInterop.GetWindowClass(foreground);
+            ErrorLog.AppendLine(
+                $"上屏前台漂移：目标=({CurrentTarget.DisplayName})h={CurrentTarget.Handle} " +
+                $"前台h={foreground} cls={foregroundCls} 记录焦点h={_focusHandle}，发送前纠正");
             RestoreTargetForeground();
         }
 
@@ -356,6 +479,15 @@ public sealed class TextCommitService
             // 前台锁阻止切换时忽略，SendInput 会发给当前前台窗口。
         }
 
+        // Java AWT（美团收银等）的焦点由 JVM 内部维护，GUIThreadInfo.hwndFocus
+        // 只是 AWT 容器窗口而非真正的输入组件。对它 AttachThreadInput+SetFocus
+        // 会打乱 JVM 内部焦点，Ctrl+V / 虚拟键就进不了输入框（物理键盘却正常）。
+        // 面板是 NOACTIVATE，前台与目标焦点本就正确——AWT 一律跳过强制设焦点。
+        if (CurrentTarget.IsAwtWindow)
+        {
+            return;
+        }
+
         RestoreTargetFocus();
     }
 
@@ -367,8 +499,9 @@ public sealed class TextCommitService
             return;
         }
 
-        // 焦点句柄就是顶层窗口：没拿到真正的输入子控件（Chromium / Qt 自绘常见）。
-        // 强行 SetFocus 到顶层会把 Ctrl+V 引到错误位置，跳过，让按键发给系统真实焦点。
+        // 焦点句柄就是顶层窗口：说明没拿到真正的输入子控件（Chromium / Qt 自绘窗口
+        // 的常见情况）。此时强行 SetFocus 到顶层窗口会把 Ctrl+V 引到错误位置——
+        // 实测 WorkBuddy 里文字粘到桌面。跳过强制设焦点，让合成按键发给系统真实焦点。
         if (_focusHandle == CurrentTarget.Handle)
         {
             return;

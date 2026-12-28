@@ -239,6 +239,8 @@ namespace System.Collections.Generic
 
         public int Count => _items.Count;
 
+        public void Clear() => _items.Clear();
+
         public void Enqueue(TElement element, TPriority priority)
         {
             _items.Add((element, priority));

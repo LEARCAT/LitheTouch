@@ -36,6 +36,7 @@
             <Setter Property="Background" Value="{DynamicResource ModifierKeyBackground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource ModifierKeyBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Arrow" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -103,6 +104,7 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Arrow" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -157,6 +159,7 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Arrow" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -228,6 +231,7 @@
             <Setter Property="Foreground" Value="{DynamicResource SubtleForeground}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Arrow" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
@@ -627,7 +631,6 @@
                 <!-- 顶栏：⚙ 拼音 手写 笔画 数字 ✕（手写 / 键盘模式都显示，与多文一致） -->
                 <Grid Grid.Row="0"
                       Visibility="{Binding ShowsModeBar, Converter={StaticResource BoolToVisibility}}"
-                      Cursor="SizeAll"
                       MouseLeftButtonDown="OnDragHandleMouseDown">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -729,6 +732,7 @@
                                     <Setter Property="Margin" Value="4,0" />
                                     <Setter Property="Padding" Value="10,3" />
                                     <Setter Property="MinWidth" Value="84" />
+                                    <Setter Property="Cursor" Value="Arrow" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsCompactModeBar}" Value="True">
                                             <Setter Property="Margin" Value="0,0,1,0" />

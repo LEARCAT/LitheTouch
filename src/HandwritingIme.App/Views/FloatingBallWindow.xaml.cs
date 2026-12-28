@@ -42,6 +42,7 @@ public partial class FloatingBallWindow : Window
     private BallDockEdge _edge = BallDockEdge.None;
     private bool _locked;
     private FloatingBallShape _shape = FloatingBallShape.Round;
+    private FloatingBallIcon _icon = FloatingBallIcon.Default;
 
     public FloatingBallWindow()
     {
@@ -129,12 +130,20 @@ public partial class FloatingBallWindow : Window
     public void SetIconTone(IconTone tone)
     {
         _lastTone = tone;
-        SetIcon(tone, _shape);
+        SetIcon(tone, _shape, _icon);
     }
 
-    private void SetIcon(IconTone tone, FloatingBallShape shape)
+    /// <summary>切换悬浮球图案（默认 / 手写笔 / 鼠标），配色沿用当前 tone。</summary>
+    public void SetIcon(FloatingBallIcon icon)
     {
-        // 按显示尺寸 × 系统 DPI 解码图标，避免 WPF 放大位图产生锯齿。
+        _icon = icon;
+        SetIcon(_lastTone, _shape, icon);
+    }
+
+    private void SetIcon(IconTone tone, FloatingBallShape shape, FloatingBallIcon icon)
+    {
+        // 按悬浮球当前显示尺寸 × 系统 DPI 解码图标：解码一次到目标物理像素，
+        // 避免 WPF 再把小位图放大导致边缘锯齿。尺寸变化时会重新调用本方法。
         var dpi = 1d;
         try
         {
@@ -149,7 +158,7 @@ public partial class FloatingBallWindow : Window
             // 窗口尚未挂到 PresentationSource 时 GetDpi 不可用，按 100% 处理。
         }
         var displayPixels = (int)Math.Ceiling(CurrentSize * dpi);
-        var image = IconThemeService.TryCreateFloatingImage(tone, shape, FloatingBallIcon.Default, displayPixels);
+        var image = IconThemeService.TryCreateFloatingImage(tone, shape, icon, displayPixels);
         if (image is null)
         {
             BallImage.Source = null;
@@ -161,12 +170,18 @@ public partial class FloatingBallWindow : Window
         BallFallback.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>应用悬浮球外观：锁定拖动、透明度、缩放与外形（与托盘无关）。</summary>
-    public void ApplyAppearance(bool locked, double opacity, double scale, FloatingBallShape shape)
+    /// <summary>应用悬浮球外观：锁定拖动、透明度、缩放、外形与图案（与托盘无关）。</summary>
+    public void ApplyAppearance(bool locked, double opacity, double scale, FloatingBallShape shape,
+        FloatingBallIcon? icon = null)
     {
         _locked = locked;
-        var shapeChanged = _shape != shape;
+        var iconChanged = icon is not null && _icon != icon.Value;
+        var shapeChanged = _shape != shape || iconChanged;
         _shape = shape;
+        if (icon is not null)
+        {
+            _icon = icon.Value;
+        }
         var size = Math.Round(BallSize * NmCompat.Clamp(scale, 0.7, 1.5), 1);
         var sizeChanged = Math.Abs(Width - size) > 0.01 || !IsInitialized;
         Width = size;
@@ -184,11 +199,12 @@ public partial class FloatingBallWindow : Window
         // Win7 下 WPF 半透明分层窗口会出现棋盘格 / 分块伪影，强制完全不透明。
         BallRoot.Opacity = OsCompat.IsWin7 ? 1.0 : NmCompat.Clamp(opacity, 0.0, 1.0);
 
-        // 外形 / 尺寸变化都按新的目标物理像素重新解码图标，避免缩放后锯齿。
-        if ((shapeChanged || sizeChanged) && IsInitialized)
+        // 外形 / 图案 / 尺寸变化都要按新的目标物理像素重新解码图标，避免缩放后锯齿。
+        // 图案变化即使窗口尚未初始化也要立刻生效，避免恢复旧设置时显示上一个图案。
+        if (iconChanged || ((shapeChanged || sizeChanged) && IsInitialized))
         {
             var tone = _lastTone;
-            SetIcon(tone, shape);
+            SetIcon(tone, shape, _icon);
         }
     }
 

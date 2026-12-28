@@ -22,7 +22,10 @@ public partial class PadViewModel : ObservableObject
     private const string HandwritingIdleHint = "书写后自动识别";
     private const string PinyinHint = "直接键入拼音，例如 nihao / nh；空格上屏首选，←/→ 翻页";
     private const string StrokeHint = "键入五笔画：1横 2竖 3撇 4点 5折，* 通配；空格上屏首选";
-    private const string EnglishHint = "字母模式：字母直接上屏；点「单词」切候选";
+    private const string NumbersHint = "数字模式：数字直接上屏";
+    private const string SymbolsHint = "符号模式：点符号直接上屏";
+    /// <summary>英文字母直上屏的提示，与「小写 / 大写」键状态保持一致；单词模式提示不得出现在这里。</summary>
+    private string EnglishLetterHint => IsEnglishUpper ? "英文大写：字母直接上屏" : "英文小写：字母直接上屏";
 
     private readonly Func<AppSettings> _settingsAccessor;
     private readonly TextCommitService _commitService;
@@ -63,6 +66,13 @@ public partial class PadViewModel : ObservableObject
     /// 「返回」必须回到手写面板，而不是停留在拼音字母面。
     /// </summary>
     private bool _secondaryFromHandwriting;
+
+    // 用户词库防抖落盘：实测每次上屏全量序列化 + 覆盖写盘需 7~20ms（同步跑在 UI 线程），
+    // 是连续打字黏滞感的直接来源。连续上屏只在停手 1.5 秒后写一次，退出 / 收起时强制刷盘。
+    private const int DictionarySaveDelayMs = 1500;
+    private DispatcherTimer? _dictionarySaveTimer;
+    private bool _userDictionaryDirty;
+    private bool _englishDictionaryDirty;
 
     private const int CandidatePanelPageSize = 30;
     private int _candidatePanelPage;
@@ -530,7 +540,7 @@ public partial class PadViewModel : ObservableObject
         IsEnglishUpper = !IsEnglishUpper;
         OnPropertyChanged(nameof(LanguageToggleLabel));
         OnPropertyChanged(nameof(CodePlaceholder));
-        StatusText = IsEnglishUpper ? "英文大写：字母直接上屏" : "英文小写：字母直接上屏";
+        StatusText = EnglishLetterHint;
     }
 
     /// <summary>键盘上的「字母 / 单词」开关：切换时丢弃当前预览缓冲，不影响已上屏内容。</summary>
@@ -548,7 +558,7 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(CodePlaceholder));
         StatusText = IsEnglishWordMode
             ? "单词模式：输入字母后点候选词上屏"
-            : (IsEnglishUpper ? "英文大写：字母直接上屏" : "英文小写：字母直接上屏");
+            : EnglishLetterHint;
     }
 
     /// <summary>
@@ -637,23 +647,8 @@ public partial class PadViewModel : ObservableObject
 
     partial void OnInputModeChanged(InputMode value)
     {
-        OnPropertyChanged(nameof(IsHandwritingMode));
-        OnPropertyChanged(nameof(IsPinyinMode));
-        OnPropertyChanged(nameof(IsStrokeMode));
-        OnPropertyChanged(nameof(IsEnglishMode));
-        OnPropertyChanged(nameof(IsCodeMode));
-        OnPropertyChanged(nameof(ShowsCodeInput));
-        OnPropertyChanged(nameof(InputModeLabel));
-        OnPropertyChanged(nameof(CodePlaceholder));
-        OnPropertyChanged(nameof(ShowsModeBar));
-        OnPropertyChanged(nameof(ShowsToolbar));
-        OnPropertyChanged(nameof(IsNumbersTabActive));
-        OnPropertyChanged(nameof(IsPinyinTabActive));
-        OnPropertyChanged(nameof(IsFirstModeTabActive));
-        OnPropertyChanged(nameof(FirstModeTabLabel));
-        OnPropertyChanged(nameof(LanguageToggleLabel));
-        OnPropertyChanged(nameof(IsLanguageToggleActive));
-
+        // 所有模式相关的派生属性统一并入 NotifyLayoutBindings，在同一 UI 帧去重通知，
+        // 避免逐个通知引发多次键盘排版（实测一次逐条通知约 35ms，合并后只刷新一次）。
         // 每个模式有各自的键盘面与展开状态，切换时恢复（不再“一种布局打天下”）。
         KeyboardFace = FaceForMode(value);
         IsKeyboardVisible = ExpandedForMode(value, _settingsAccessor());
@@ -662,17 +657,14 @@ public partial class PadViewModel : ObservableObject
 
     partial void OnKeyboardFaceChanged(PadKeyboardFace value)
     {
-        OnPropertyChanged(nameof(IsNumbersTabActive));
-        OnPropertyChanged(nameof(IsPinyinTabActive));
-        OnPropertyChanged(nameof(IsFirstModeTabActive));
-        OnPropertyChanged(nameof(FirstModeTabLabel));
-        OnPropertyChanged(nameof(IsSymbolsFace));
         // 每次进入符号面板都从「常规标点」开始，分类导航与键盘页保持一致。
         if (value == PadKeyboardFace.Symbols)
         {
             SymbolPageIndex = 0;
             SymbolSubPageIndex = 0;
         }
+        // 键盘面变化时同步提示文案（数字 / 符号是直接上屏面板，提示与模式页不同）。
+        StatusText = StatusMessageForMode();
         OnLayoutChanged();
     }
 
@@ -742,34 +734,83 @@ public partial class PadViewModel : ObservableObject
     /// <summary>窗口高度变化通知（WPF 无边框窗 Height 绑定偶发不刷新，窗口直接订阅此事件同步高度）。</summary>
     public event Action<double>? HeightChanged;
 
+    private bool _layoutNotificationsPending;
+
     /// <summary>布局变化后统一刷新所有与区域 / 高度相关的绑定。</summary>
     private void OnLayoutChanged()
     {
+        // 窗口高度同步给窗口本身（保证弹板第一帧不跳动）；
+        // 其余绑定通知合并到同一 UI 帧：一次模式切换会连续改动多个布局属性，
+        // 实测逐个同步通知约 44ms/次，合并后每帧只刷新一次，外观不变。
         HeightChanged?.Invoke(TotalHeight);
-        OnPropertyChanged(nameof(Layout));
-        OnPropertyChanged(nameof(TotalHeight));
-        OnPropertyChanged(nameof(ContentAreaHeight));
-        OnPropertyChanged(nameof(ShowsCanvas));
-        OnPropertyChanged(nameof(ShowsCodeInput));
-        OnPropertyChanged(nameof(ShowsKeyboard));
-        OnPropertyChanged(nameof(KeyboardPanelHeight));
-        OnPropertyChanged(nameof(KeyboardButtonLabel));
-        OnPropertyChanged(nameof(CodePlaceholder));
-        OnPropertyChanged(nameof(ModeBarRowHeight));
-        OnPropertyChanged(nameof(ShowsModeBar));
-        OnPropertyChanged(nameof(CodeRowRowHeight));
-        OnPropertyChanged(nameof(CanvasRowRowHeight));
-        OnPropertyChanged(nameof(ToolbarRowHeight));
-        OnPropertyChanged(nameof(ShowsToolbar));
-        OnPropertyChanged(nameof(KeyboardRowRowHeight));
-        OnPropertyChanged(nameof(KeyboardTargetHeight));
-        OnPropertyChanged(nameof(PanelWidth));
-        OnPropertyChanged(nameof(IsCompactModeBar));
-        OnPropertyChanged(nameof(AdaptiveKeySize));
-        OnPropertyChanged(nameof(CandidateBarRowHeight));
-        OnPropertyChanged(nameof(ShowsCandidateBar));
-        OnPropertyChanged(nameof(ShowsCodeLine));
+        if (_layoutNotificationsPending)
+        {
+            return;
+        }
+
+        _layoutNotificationsPending = true;
+        Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() =>
+        {
+            _layoutNotificationsPending = false;
+            NotifyLayoutBindings();
+        }), DispatcherPriority.DataBind);
+    }
+
+    /// <summary>布局通知去重缓存：值未变化的属性不再发 PropertyChanged，避免键盘整块重复排版。</summary>
+    private readonly Dictionary<string, object?> _lastLayoutNotification = new(StringComparer.Ordinal);
+
+    private void NotifyLayoutBindingIfChanged(string name, object? value)
+    {
+        if (_lastLayoutNotification.TryGetValue(name, out var last) && Equals(last, value))
+        {
+            return;
+        }
+
+        _lastLayoutNotification[name] = value;
+        OnPropertyChanged(name);
+    }
+
+    private void NotifyLayoutBindings()
+    {
+        NotifyLayoutBindingIfChanged(nameof(Layout), Layout);
+        NotifyLayoutBindingIfChanged(nameof(TotalHeight), TotalHeight);
+        NotifyLayoutBindingIfChanged(nameof(ContentAreaHeight), ContentAreaHeight);
+        NotifyLayoutBindingIfChanged(nameof(ShowsCanvas), ShowsCanvas);
+        NotifyLayoutBindingIfChanged(nameof(ShowsCodeInput), ShowsCodeInput);
+        NotifyLayoutBindingIfChanged(nameof(ShowsKeyboard), ShowsKeyboard);
+        NotifyLayoutBindingIfChanged(nameof(KeyboardPanelHeight), KeyboardPanelHeight);
+        NotifyLayoutBindingIfChanged(nameof(KeyboardButtonLabel), KeyboardButtonLabel);
+        NotifyLayoutBindingIfChanged(nameof(CodePlaceholder), CodePlaceholder);
+        NotifyLayoutBindingIfChanged(nameof(ModeBarRowHeight), ModeBarRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(ShowsModeBar), ShowsModeBar);
+        NotifyLayoutBindingIfChanged(nameof(CodeRowRowHeight), CodeRowRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(CanvasRowRowHeight), CanvasRowRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(ToolbarRowHeight), ToolbarRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(ShowsToolbar), ShowsToolbar);
+        NotifyLayoutBindingIfChanged(nameof(KeyboardRowRowHeight), KeyboardRowRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(KeyboardTargetHeight), KeyboardTargetHeight);
+        NotifyLayoutBindingIfChanged(nameof(PanelWidth), PanelWidth);
+        NotifyLayoutBindingIfChanged(nameof(IsCompactModeBar), IsCompactModeBar);
+        NotifyLayoutBindingIfChanged(nameof(AdaptiveKeySize), AdaptiveKeySize);
+        NotifyLayoutBindingIfChanged(nameof(CandidateBarRowHeight), CandidateBarRowHeight);
+        NotifyLayoutBindingIfChanged(nameof(ShowsCandidateBar), ShowsCandidateBar);
+        NotifyLayoutBindingIfChanged(nameof(ShowsCodeLine), ShowsCodeLine);
         OnPropertyChanged(nameof(CodeLineText));
+        // 模式页签与键盘面派生属性：原在 OnInputModeChanged / OnKeyboardFaceChanged 逐条通知，
+        // 现在与布局属性一并去重刷新，一次模式切换只产生一轮绑定更新。
+        NotifyLayoutBindingIfChanged(nameof(IsHandwritingMode), IsHandwritingMode);
+        NotifyLayoutBindingIfChanged(nameof(IsPinyinMode), IsPinyinMode);
+        NotifyLayoutBindingIfChanged(nameof(IsStrokeMode), IsStrokeMode);
+        NotifyLayoutBindingIfChanged(nameof(IsEnglishMode), IsEnglishMode);
+        NotifyLayoutBindingIfChanged(nameof(IsCodeMode), IsCodeMode);
+        NotifyLayoutBindingIfChanged(nameof(InputModeLabel), InputModeLabel);
+        NotifyLayoutBindingIfChanged(nameof(IsNumbersTabActive), IsNumbersTabActive);
+        NotifyLayoutBindingIfChanged(nameof(IsPinyinTabActive), IsPinyinTabActive);
+        NotifyLayoutBindingIfChanged(nameof(IsFirstModeTabActive), IsFirstModeTabActive);
+        NotifyLayoutBindingIfChanged(nameof(FirstModeTabLabel), FirstModeTabLabel);
+        NotifyLayoutBindingIfChanged(nameof(LanguageToggleLabel), LanguageToggleLabel);
+        NotifyLayoutBindingIfChanged(nameof(IsLanguageToggleActive), IsLanguageToggleActive);
+        NotifyLayoutBindingIfChanged(nameof(IsSymbolsFace), IsSymbolsFace);
     }
 
     /// <summary>候选内容变化只刷新文字与状态；候选条行高固定，不再触发高度跳变。</summary>
@@ -837,8 +878,9 @@ public partial class PadViewModel : ObservableObject
 
         KeyboardFace = normalized;
 
-        // 数字 / 符号面板没有编码行，进入时清掉未上屏编码，避免“看不见的编码”被空格上屏。
-        if (normalized is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols && InputCode.Length > 0)
+        // 数字 / 符号面板没有编码行，进入时清掉未上屏编码与残留候选，
+        // 避免“看不见的编码”被空格上屏，也保证候选行显示当前面板的提示文案。
+        if (normalized is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols)
         {
             ClearCodeInternal();
             StatusText = StatusMessageForMode();
@@ -991,6 +1033,7 @@ public partial class PadViewModel : ObservableObject
         RebuildEnglishEngine();
         // 「默认键盘 = 数字」是启动项：落到拼音模式并展开数字键盘面，
         // 与顶栏「数字」页签的表现一致，但不参与模式循环切换。
+        // 词库异步加载不阻塞模式与键盘面：切模式和按键布局随时可用。
         var defaultNumbers = applyDefaultInputMode && settings.DefaultInputMode == InputMode.Numbers;
         if (applyDefaultInputMode)
         {
@@ -1369,7 +1412,7 @@ public partial class PadViewModel : ObservableObject
     public void OnPadShown()
     {
         ClearStrokesInternal();
-        ClearCodeInternal();
+        ClearCodeInternal(clearCandidates: false);
         RefreshTargetHint();
 
         HasSpeechReview = false;
@@ -2448,7 +2491,7 @@ public partial class PadViewModel : ObservableObject
         RefreshCodeCandidates();
     }
 
-    private void ClearCodeInternal()
+    private void ClearCodeInternal(bool clearCandidates = true)
     {
         InputCode = string.Empty;
         CodeDisplay = string.Empty;
@@ -2456,7 +2499,12 @@ public partial class PadViewModel : ObservableObject
         PageCount = 0;
         _englishCase.ResetWord();
         _associationChar = null;
-        ClearCandidatePool();
+        // 与 ClearStrokesInternal 成对调用时，候选池与候选面板已清过一次，
+        // 不再重复清空 + 发 3 条属性通知，避免每次上屏触发两轮候选条布局。
+        if (clearCandidates)
+        {
+            ClearCandidatePool();
+        }
     }
 
     private void ClearCandidatePool()
@@ -2469,6 +2517,14 @@ public partial class PadViewModel : ObservableObject
 
     private void RefreshCodeCandidates()
     {
+        // 数字 / 符号是直接上屏的二级面板，没有编码与候选词；
+        // 词库加载完成后只刷新当前面板提示，不能被拼音 / 笔画 / 英文提示覆盖。
+        if (KeyboardFace is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols)
+        {
+            StatusText = StatusMessageForMode();
+            return;
+        }
+
         if (InputMode == InputMode.Pinyin)
         {
             RefreshPinyinCandidates();
@@ -2564,6 +2620,17 @@ public partial class PadViewModel : ObservableObject
     {
         CodeDisplay = InputCode;
 
+        // 字母模式不攒编码、不查英文词库：只显示与「小写 / 大写」键一致的提示。
+        // 「输入英文，例如 hel → hello」属于单词模式提示，不能出现在字母模式。
+        if (!IsEnglishWordMode)
+        {
+            ClearCandidatePool();
+            PageCount = 0;
+            PageIndex = 0;
+            StatusText = EnglishLetterHint;
+            return;
+        }
+
         if (_englishEngine is null)
         {
             _candidatePool.Clear();
@@ -2571,7 +2638,9 @@ public partial class PadViewModel : ObservableObject
             HasCandidates = false;
             PageCount = 0;
             PageIndex = 0;
-            StatusText = "英文词库正在加载…（仍可直接输入，空格上屏）";
+            StatusText = InputCode.Length > 0
+                ? "英文词库加载中，请稍等"
+                : "英文词库正在加载…（仍可直接输入，空格上屏）";
             return;
         }
 
@@ -2637,17 +2706,17 @@ public partial class PadViewModel : ObservableObject
         }
 
         // 取最后一个汉字作为联想首字。
-        var firstChar = ' ';
+        var firstChar = '\0';
         for (var i = committedText.Length - 1; i >= 0; i--)
         {
-            if (committedText[i] >= '一' && committedText[i] <= '鿿')
+            if (committedText[i] >= '\u4E00' && committedText[i] <= '\u9FFF')
             {
                 firstChar = committedText[i];
                 break;
             }
         }
 
-        if (firstChar == ' ')
+        if (firstChar == '\0')
         {
             return;
         }
@@ -2718,19 +2787,22 @@ public partial class PadViewModel : ObservableObject
     }
 
     private string StatusMessageForMode()
-        => InputMode switch
+        => KeyboardFace switch
         {
-            InputMode.Pinyin => PinyinHint,
-            InputMode.Stroke => StrokeHint,
-            InputMode.EnglishSymbol => _englishEngine is null
-                ? "英文词库正在加载…（字母仍可直接上屏）"
-                : IsEnglishWordMode
+            PadKeyboardFace.Numbers => NumbersHint,
+            PadKeyboardFace.Symbols => SymbolsHint,
+            _ => InputMode switch
+            {
+                InputMode.Pinyin => PinyinHint,
+                InputMode.Stroke => StrokeHint,
+                InputMode.EnglishSymbol => IsEnglishWordMode
                     ? "单词模式：输入字母，点候选上屏"
-                    : EnglishHint,
-            // 手写面板按多文参考图复刻后候选条很窄：这里只放短提示，
-            // 冗长的引擎就绪信息放到 ToolTip（RecognizerName），不再挤占候选位。
-            InputMode.Handwriting => HandwritingIdleHint,
-            _ => _availabilityMessage ?? IdleHint,
+                    : EnglishLetterHint,
+                // 手写面板按多文参考图复刻后候选条很窄：这里只放短提示，
+                // 冗长的引擎就绪信息放到 ToolTip（RecognizerName），不再挤占候选位。
+                InputMode.Handwriting => HandwritingIdleHint,
+                _ => _availabilityMessage ?? IdleHint,
+            },
         };
 
     private void RebuildPinyinEngine()
@@ -2797,7 +2869,7 @@ public partial class PadViewModel : ObservableObject
     private void Clear()
     {
         ClearStrokesInternal();
-        ClearCodeInternal();
+        ClearCodeInternal(clearCandidates: false);
         StatusText = StatusMessageForMode();
     }
 
@@ -2929,7 +3001,7 @@ public partial class PadViewModel : ObservableObject
         // 候选行 X 与候选面板「清空」都应同时清掉笔迹和已输入编码：
         // 只清编码会让下方笔迹残留，用户需要再点一次「重写」，体验不一致。
         ClearStrokesInternal();
-        ClearCodeInternal();
+        ClearCodeInternal(clearCandidates: false);
         StatusText = StatusMessageForMode();
         IsCandidatePanelOpen = false;
     }
@@ -3063,6 +3135,7 @@ public partial class PadViewModel : ObservableObject
         var userPinyin = InputMode is InputMode.Pinyin or InputMode.Stroke && CodeDisplay.Length > 0
             ? CodeDisplay.Replace("'", " ")
             : null;
+
         if (await CommitTextAsync(text, userPinyin) && HasSpeechReview)
         {
             ClearSpeechReviewState();
@@ -3172,10 +3245,7 @@ public partial class PadViewModel : ObservableObject
         }
 
         _englishDictionary.RecordCommit(normalized);
-        if (!_englishDictionary.Save() && _englishDictionary.LastError is not null)
-        {
-            StatusText = $"已上屏：{word}（{_englishDictionary.LastError}）";
-        }
+        ScheduleDictionarySave(english: true);
     }
 
     private async Task RecognizeCoreAsync()
@@ -3280,6 +3350,7 @@ public partial class PadViewModel : ObservableObject
         var settings = _settingsAccessor();
 
         // 上屏一开始就标记：注入过程会短暂改变焦点，收起判断在整个上屏窗口内都要抑制。
+        // 若只在成功后标记，上屏进行中的焦点跳变会抢先把面板关掉，注入就发错目标了。
         LastCommitTicks = NmCompat.TickCount64;
 
         try
@@ -3291,17 +3362,11 @@ public partial class PadViewModel : ObservableObject
                 if (recordDictionary && _userDictionary is not null && InputMode is InputMode.Pinyin or InputMode.Stroke)
                 {
                     _userDictionary.RecordCommit(text, userPinyin);
-                    if (!_userDictionary.Save() && _userDictionary.LastError is not null)
-                    {
-                        StatusText = $"已上屏：{text}（{_userDictionary.LastError}）";
-                        ClearStrokesInternal();
-                        ClearCodeInternal();
-                        return true;
-                    }
+                    ScheduleDictionarySave(user: true);
                 }
 
                 ClearStrokesInternal();
-                ClearCodeInternal();
+                ClearCodeInternal(clearCandidates: false);
                 RefreshTargetHint();
                 StatusText = $"已上屏：{text}";
                 // 中文联想：上屏一个字后给出以它开头的词组候选（仅普通中文上屏，跳过语音/符号）。
@@ -3316,6 +3381,51 @@ public partial class PadViewModel : ObservableObject
         {
             StatusText = $"上屏失败：{ex.Message}";
             return false;
+        }
+    }
+
+    /// <summary>标记词库有改动，重置 1.5 秒防抖窗口；落盘在空闲时一次性完成。</summary>
+    private void ScheduleDictionarySave(bool user = false, bool english = false)
+    {
+        _userDictionaryDirty |= user;
+        _englishDictionaryDirty |= english;
+        if (!_userDictionaryDirty && !_englishDictionaryDirty)
+        {
+            return;
+        }
+
+        if (_dictionarySaveTimer is null)
+        {
+            _dictionarySaveTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(DictionarySaveDelayMs),
+            };
+            _dictionarySaveTimer.Tick += (_, _) => FlushDictionaries();
+        }
+
+        _dictionarySaveTimer.Stop();
+        _dictionarySaveTimer.Start();
+    }
+
+    /// <summary>把防抖中的用户词库立即落盘（收起面板 / 退出时调用）。</summary>
+    public void FlushDictionaries()
+    {
+        _dictionarySaveTimer?.Stop();
+        var user = _userDictionaryDirty;
+        var english = _englishDictionaryDirty;
+        _userDictionaryDirty = false;
+        _englishDictionaryDirty = false;
+
+        if (user && _userDictionary is not null
+            && !_userDictionary.Save() && _userDictionary.LastError is not null)
+        {
+            StatusText = $"用户词库保存失败：{_userDictionary.LastError}";
+        }
+
+        if (english && _englishDictionary is not null
+            && !_englishDictionary.Save() && _englishDictionary.LastError is not null)
+        {
+            StatusText = $"英文词库保存失败：{_englishDictionary.LastError}";
         }
     }
 

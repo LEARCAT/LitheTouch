@@ -81,21 +81,29 @@ public partial class VirtualKeyboard : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // PadHeight / CandidateBarRowHeight 不决定键帽内容（其引起的高度变化会通过
+        // KeyboardTargetHeight 通知到本控件），不再触发整块键盘重建。
+        // Shift 与符号分页只在真正切换键盘布局时重置，普通缩放/大小写切换不丢失状态。
         if (e.PropertyName is nameof(PadViewModel.InputMode)
             or nameof(PadViewModel.KeyboardFace)
             or nameof(PadViewModel.PinyinKeyboardLayout)
             or nameof(PadViewModel.KeyboardKeySize)
             or nameof(PadViewModel.ShowsKeyboard)
-            or nameof(PadViewModel.PadHeight)
             or nameof(PadViewModel.KeyboardTargetHeight)
-            or nameof(PadViewModel.CandidateBarRowHeight)
             or nameof(PadViewModel.IsEnglishWordMode)
             or nameof(PadViewModel.IsEnglishUpper)
             or nameof(PadViewModel.LanguageToggleLabel))
         {
-            _symbolCategory = 0;
-            _symbolSubPage = 0;
-            _shift = false;
+            if (e.PropertyName is nameof(PadViewModel.InputMode)
+                or nameof(PadViewModel.KeyboardFace)
+                or nameof(PadViewModel.PinyinKeyboardLayout)
+                or nameof(PadViewModel.ShowsKeyboard))
+            {
+                _symbolCategory = 0;
+                _symbolSubPage = 0;
+                _shift = false;
+            }
+
             Rebuild();
         }
         else if (e.PropertyName == nameof(PadViewModel.SymbolPageIndex))
@@ -115,6 +123,37 @@ public partial class VirtualKeyboard : UserControl
 
     /// <summary>同一 UI 帧内已有重建排队时不再重复入队。</summary>
     private bool _rebuildPending;
+
+    /// <summary>
+    /// 已构建的键帽网格缓存：模式来回切换 / 尺寸变化引发重复 Rebuild 时直接复用，
+    /// 不再反复创建 60+ Button/TextBlock；风格对象进入键，换肤后立即失效重建。
+    /// </summary>
+    private readonly Dictionary<KeyboardVisualKey, Grid> _gridCache = new();
+
+    private readonly record struct KeyboardVisualKey(
+        VirtualKeyboardLayout Layout,
+        PadKeyboardFace Face,
+        PinyinKeyboardLayoutMode PinyinLayout,
+        bool IsEnglish,
+        bool IsEnglishWordMode,
+        bool IsEnglishUpper,
+        string? LanguageToggleLabel,
+        int SymbolCategory,
+        int SymbolSubPage,
+        bool Shift,
+        KeyboardKeySize KeySize,
+        double PanelWidth,
+        double KeyHeight,
+        double Gap,
+        double ContentWidth,
+        double Unit,
+        int Units,
+        bool UsesImageCap,
+        Style KeyStyle,
+        Style ModifierStyle,
+        Style AccentStyle,
+        Style EnterStyle,
+        Style ActiveModifierStyle);
 
     /// <summary>
     /// 重建整块键盘（布局 / 档位 / Shift / 分页变化时调用）。
@@ -144,11 +183,10 @@ public partial class VirtualKeyboard : UserControl
 
     private void RebuildCore()
     {
-        RowsHost.Children.Clear();
-
         // 键盘被折叠（或手写模式）时不必构建按键。
         if (_viewModel is { ShowsKeyboard: false })
         {
+            RowsHost.Children.Clear();
             return;
         }
 
@@ -161,6 +199,7 @@ public partial class VirtualKeyboard : UserControl
             // 键盘 XAML / 主题资源出问题时，失败范围只限于这块触屏键盘：
             // 手写、物理键盘、候选条都还可用，进程不退出。
             ErrorLog.AppendException("虚拟键盘渲染失败", ex);
+            RowsHost.Children.Clear();
             RowsHost.Children.Add(new TextBlock
             {
                 Text = "虚拟键盘加载失败，可继续使用手写或物理键盘（详情见 error.log）",
@@ -246,14 +285,55 @@ public partial class VirtualKeyboard : UserControl
         // 每帧只算一次、由所有按键共享，避免 60+ 颗键重复计算与反复 FindResource。
         var spec = new KeyRenderSpec(this, keyHeight, usesImageCap);
 
-        RowsHost.Children.Clear();
-
         var rows = page.Rows.Count;
         var units = Math.Max(1, (int)Math.Round(VirtualKeyboardLayouts.PageUnits(page)));
 
-        // 符号页固定 4 行符号 + 1 行功能键，整块布局与其它面一致：不滚动、不裁切，
-        // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
-        RowsHost.Children.Add(BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec));
+        var cacheKey = new KeyboardVisualKey(
+            page.Layout,
+            _viewModel?.KeyboardFace ?? PadKeyboardFace.Letters,
+            _viewModel?.PinyinKeyboardLayout ?? PinyinKeyboardLayoutMode.Qwerty26,
+            _viewModel?.IsEnglishMode == true,
+            _viewModel?.IsEnglishWordMode == true,
+            _viewModel?.IsEnglishUpper == true,
+            _viewModel?.LanguageToggleLabel,
+            _symbolCategory,
+            _symbolSubPage,
+            _shift,
+            keySize,
+            panelWidth,
+            keyHeight,
+            gap,
+            contentWidth,
+            unit,
+            units,
+            usesImageCap,
+            spec.KeyStyle,
+            spec.ModifierStyle,
+            spec.AccentStyle,
+            spec.EnterStyle,
+            spec.ActiveModifierStyle);
+
+        if (!_gridCache.TryGetValue(cacheKey, out var grid))
+        {
+            // 缓存上限：频繁拉伸面板会产生大量几何键，超限即清空，避免长期占用内存。
+            if (_gridCache.Count > 24)
+            {
+                _gridCache.Clear();
+            }
+
+            // 符号页固定 4 行符号 + 1 行功能键，整块布局与其它面一致：不滚动、不裁切，
+            // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
+            grid = BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec);
+            _gridCache[cacheKey] = grid;
+        }
+
+        // 命中缓存且同一网格已在可视树上时，不做 Clear + Add：
+        // 反复摘下再挂回会让 WPF 重新 Measure/Arrange 整块 60+ 按键（实测约 4.4ms/次）。
+        if (RowsHost.Children.Count != 1 || !ReferenceEquals(RowsHost.Children[0], grid))
+        {
+            RowsHost.Children.Clear();
+            RowsHost.Children.Add(grid);
+        }
     }
 
     /// <summary>
