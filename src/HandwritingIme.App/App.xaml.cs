@@ -1557,14 +1557,21 @@ public partial class App : Application
     /// <summary>后台加载词库（约 2–3 秒），不阻塞托盘与悬浮板创建。</summary>
     private void LoadInputDataAsync()
     {
-        _ = Task.Run(() =>
+        _ = Task.Run(async () =>
         {
             try
             {
-                var lexicon = PinyinLexicon.Instance;
-                var stroke = StrokeEngine.Instance;
-                var english = EnglishLexicon.Instance;
-                PostToUi(() => _padViewModel.SetInputEngines(lexicon, stroke, english));
+                // 三份内置词库互不依赖，并行加载把就绪耗时从「三者之和」压到「最慢的一份」，
+                // 同时减少启动瞬间对 UI 线程的 CPU 争用。
+                var sw = Stopwatch.StartNew();
+                var pinyinTask = Task.Run(() => PinyinLexicon.Instance);
+                var strokeTask = Task.Run(() => StrokeEngine.Instance);
+                var englishTask = Task.Run(() => EnglishLexicon.Instance);
+                await Task.WhenAll(pinyinTask, strokeTask, englishTask).ConfigureAwait(false);
+                sw.Stop();
+                ErrorLog.AppendLine($"[词库] 并行加载完成，耗时 {sw.ElapsedMilliseconds}ms");
+                PostToUi(() => _padViewModel.SetInputEngines(
+                    pinyinTask.Result, strokeTask.Result, englishTask.Result));
             }
             catch (Exception ex)
             {

@@ -51,7 +51,6 @@ public partial class PadViewModel : ObservableObject
     private bool _isEnglishWordMode;
     /// <summary>英文字母直上屏的大小写：false 小写、true 大写（以键盘「小写/大写」键为准，忽略物理 CapsLock/Shift）。</summary>
     private bool _isEnglishUpper;
-    private InputMode? _pendingInputMode;
     private readonly List<RecognitionCandidate> _candidatePool = new();
     /// <summary>中文联想：当前候选池是联想结果时，记录已上屏的首字（点选时只补后续部分）。</summary>
     private char? _associationChar;
@@ -861,8 +860,8 @@ public partial class PadViewModel : ObservableObject
             _stylePreviewVisible = IsKeyboardVisible;
         }
 
-        // 拼音引擎未就绪时 SetInputMode 会挂起，直接设置状态即可预览键帽。
-        if (_pinyinEngine is not null && InputMode != InputMode.Pinyin)
+        // 拼音键盘只是键帽布局，词库未就绪也能即时预览。
+        if (InputMode != InputMode.Pinyin)
         {
             SetInputMode(InputMode.Pinyin);
         }
@@ -890,7 +889,7 @@ public partial class PadViewModel : ObservableObject
         {
             PinyinKeyboardLayout = l;
         }
-        if (_pinyinEngine is not null && InputMode != mode)
+        if (InputMode != mode)
         {
             SetInputMode(mode);
         }
@@ -1039,15 +1038,11 @@ public partial class PadViewModel : ObservableObject
         RebuildPinyinEngine();
         RebuildEnglishEngine();
 
+        // 词库就绪后只刷新当前模式的候选，不重放/覆盖用户已经选定的模式与键盘面
+        // （否则启动时的「数字 / 拼音 / 笔画」默认键盘会在加载完成后被跳回其它面）。
         if (InputMode is InputMode.Pinyin or InputMode.Stroke or InputMode.EnglishSymbol)
         {
             RefreshCodeCandidates();
-        }
-
-        if (_pendingInputMode is { } pending)
-        {
-            _pendingInputMode = null;
-            SetInputMode(pending);
         }
     }
 
@@ -1055,25 +1050,12 @@ public partial class PadViewModel : ObservableObject
     {
         if (InputMode == mode)
         {
-            _pendingInputMode = null;
             return;
         }
 
-        if (mode == InputMode.Pinyin && _pinyinEngine is null)
-        {
-            _pendingInputMode = mode;
-            StatusText = "拼音词库未加载，无法切换到拼音模式";
-            return;
-        }
-
-        if (mode == InputMode.Stroke && _strokeEngine is null)
-        {
-            _pendingInputMode = mode;
-            StatusText = "笔画码表未加载，无法切换到笔画模式";
-            return;
-        }
-
-        _pendingInputMode = null;
+        // 拼音 / 数字 / 笔画键盘只是键帽布局，词库或码表加载期间也允许立即切换；
+        // 若用户在词库就绪前输入编码，由 RefreshPinyinCandidates / RefreshStrokeCandidates
+        // 给出「加载中，请稍等」提示。
         _secondaryFromHandwriting = false;
 
         ClearCodeInternal();
@@ -1400,21 +1382,9 @@ public partial class PadViewModel : ObservableObject
 
         SpeechLevels.Clear();
 
-        // 保留上次使用的输入模式：呼出时如果强制回到“默认输入模式”，
-        // 用户切到拼音 / 笔画 / 英文后再次呼出会变回手写，表现为“键盘打字没反应”。
-        // 默认模式由 ApplySettings 在启动 / 改设置时写入，这里只负责不再覆盖它。
-        var desiredMode = InputMode;
-        if (desiredMode == InputMode.Pinyin && _pinyinEngine is null)
-        {
-            _pendingInputMode = desiredMode;
-            InputMode = InputMode.Handwriting;
-        }
-        else if (desiredMode == InputMode.Stroke && _strokeEngine is null)
-        {
-            _pendingInputMode = desiredMode;
-            InputMode = InputMode.Handwriting;
-        }
-        else if (desiredMode == InputMode.EnglishSymbol)
+        // 保留上次使用的输入模式：默认模式只在启动时由 ApplySettings 写入，
+        // 呼出面板不再因为词库尚未加载而把拼音 / 笔画强行打回手写。
+        if (InputMode == InputMode.EnglishSymbol)
         {
             _englishCase.ResetSession();
         }
@@ -2520,7 +2490,9 @@ public partial class PadViewModel : ObservableObject
             _candidatePool.Clear();
             Candidates.Clear();
             HasCandidates = false;
-            StatusText = "拼音词库正在加载…";
+            // 键盘随时可切、编码照常显示；只有用户真的开始输入时才提示等待词库。
+            CodeDisplay = InputCode;
+            StatusText = InputCode.Length > 0 ? "拼音词库加载中，请稍等" : PinyinHint;
             return;
         }
 
@@ -2564,7 +2536,8 @@ public partial class PadViewModel : ObservableObject
             _candidatePool.Clear();
             Candidates.Clear();
             HasCandidates = false;
-            StatusText = "笔画码表正在加载…";
+            CodeDisplay = InputCode;
+            StatusText = InputCode.Length > 0 ? "笔画码表加载中，请稍等" : StrokeHint;
             return;
         }
 
@@ -2747,8 +2720,8 @@ public partial class PadViewModel : ObservableObject
     private string StatusMessageForMode()
         => InputMode switch
         {
-            InputMode.Pinyin => _pinyinEngine is null ? "拼音词库正在加载…" : PinyinHint,
-            InputMode.Stroke => _strokeEngine is null ? "笔画码表正在加载…" : StrokeHint,
+            InputMode.Pinyin => PinyinHint,
+            InputMode.Stroke => StrokeHint,
             InputMode.EnglishSymbol => _englishEngine is null
                 ? "英文词库正在加载…（字母仍可直接上屏）"
                 : IsEnglishWordMode

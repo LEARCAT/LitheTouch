@@ -42,8 +42,10 @@ public sealed class PinyinLexicon
         _syllableFrequencies = syllableFrequencies;
         Syllabifier = new PinyinSyllabifier(syllableFrequencies);
 
-        // 单字词频，用于简拼候选的“字面常见度”加成（例如 nh → 你好）。
+        // 单字词频（简拼候选的“字面常见度”加成）与联想索引单次遍历完成，
+        // 避免 LINQ GroupBy / Count() / OrderBy 对数十万词条多次枚举与迭代器分配。
         _characterFrequencies = new Dictionary<char, int>();
+        var associationGroups = new Dictionary<char, List<LexiconWord>>();
         foreach (var word in words)
         {
             if (word.Text.Length == 1)
@@ -53,20 +55,30 @@ public sealed class PinyinLexicon
                     _characterFrequencies.GetValueOrDefault(character),
                     word.Frequency);
             }
+            else
+            {
+                var first = word.Text[0];
+                if (!associationGroups.TryGetValue(first, out var list))
+                {
+                    list = new List<LexiconWord>();
+                    associationGroups.Add(first, list);
+                }
+
+                list.Add(word);
+            }
         }
 
-        // 联想索引：只收多字词（长度≥2），按首字分组、组内按词频降序。
-        // 用 ToLookup 一次成组，避免运行时反复扫描 40 万词条。
-        var groups = words
-            .Where(word => word.Text.Length >= 2)
-            .GroupBy(word => word.Text[0]);
-        _associationIndex = new Dictionary<char, LexiconWord[]>(groups.Count());
-        foreach (var group in groups)
+        // 联想索引：按首字分组、组内按词频降序（同频按文字 Ordinal 升序）。
+        _associationIndex = new Dictionary<char, LexiconWord[]>(associationGroups.Count);
+        foreach (var group in associationGroups)
         {
-            _associationIndex[group.Key] = group
-                .OrderByDescending(word => word.Frequency)
-                .ThenBy(word => word.Text, StringComparer.Ordinal)
-                .ToArray();
+            var list = group.Value;
+            list.Sort(static (a, b) =>
+            {
+                var cmp = b.Frequency.CompareTo(a.Frequency);
+                return cmp != 0 ? cmp : string.CompareOrdinal(a.Text, b.Text);
+            });
+            _associationIndex[group.Key] = list.ToArray();
         }
     }
 

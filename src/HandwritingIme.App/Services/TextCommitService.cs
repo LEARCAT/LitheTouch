@@ -248,7 +248,7 @@ public sealed class TextCommitService
             }
 
             RestoreTargetForeground();
-            await Task.Delay(20, cancellationToken).ConfigureAwait(true);
+            await Task.Delay(10, cancellationToken).ConfigureAwait(true);
 
             return InputSender.SendVirtualKey(virtualKey)
                 ? new InjectionOutcome(true, InjectionChannel.SendInput, "控制键已发送到目标窗口")
@@ -267,7 +267,7 @@ public sealed class TextCommitService
         CancellationToken cancellationToken)
     {
         RestoreTargetForeground();
-        await Task.Delay(20, cancellationToken).ConfigureAwait(true);
+        await Task.Delay(10, cancellationToken).ConfigureAwait(true);
 
         if (InputSender.SendUnicodeText(text))
         {
@@ -295,9 +295,9 @@ public sealed class TextCommitService
         }
 
         RestoreTargetForeground();
-        await Task.Delay(30, cancellationToken).ConfigureAwait(true);
+        await Task.Delay(15, cancellationToken).ConfigureAwait(true);
 
-        // Ctrl+V 发送前的最终校验：这 30ms 内全局点击钩子可能触发“跟随到新输入框 /
+        // Ctrl+V 发送前的最终校验：这 15ms 内全局点击钩子可能触发“跟随到新输入框 /
         // 收起”，把前台窗口换掉。若前台已不是上屏目标，再抢一次，否则字会粘到别处。
         var foreground = WindowInterop.GetForegroundWindow();
         if (CurrentTarget.IsValid && foreground != CurrentTarget.Handle)
