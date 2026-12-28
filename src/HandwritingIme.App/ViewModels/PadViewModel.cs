@@ -990,15 +990,18 @@ public partial class PadViewModel : ObservableObject
         _recognitionThrottle.Reset();
         RebuildPinyinEngine();
         RebuildEnglishEngine();
+        // 「默认键盘 = 数字」是启动项：落到拼音模式并展开数字键盘面，
+        // 与顶栏「数字」页签的表现一致，但不参与模式循环切换。
+        var defaultNumbers = applyDefaultInputMode && settings.DefaultInputMode == InputMode.Numbers;
         if (applyDefaultInputMode)
         {
-            SetInputMode(settings.DefaultInputMode);
+            SetInputMode(defaultNumbers ? InputMode.Pinyin : settings.DefaultInputMode);
         }
 
         // 保存设置时不切模式，只按当前模式恢复布局（用户运行中切换的模式保持状态）。
-        KeyboardFace = FaceForMode(InputMode);
-        _faceBeforeSecondary = KeyboardFace;
-        IsKeyboardVisible = ExpandedForMode(InputMode, settings);
+        KeyboardFace = defaultNumbers ? PadKeyboardFace.Numbers : FaceForMode(InputMode);
+        _faceBeforeSecondary = FaceForMode(InputMode);
+        IsKeyboardVisible = defaultNumbers || ExpandedForMode(InputMode, settings);
         OnLayoutChanged();
     }
 

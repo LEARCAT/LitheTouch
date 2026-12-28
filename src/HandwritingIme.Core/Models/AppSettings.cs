@@ -127,7 +127,7 @@ public sealed class AppSettings
     /// <summary>循环切换输入模式的全局热键。</summary>
     public string ModeSwitchHotkey { get; set; } = DefaultModeHotkey;
 
-    /// <summary>默认输入模式（手写 / 拼音 / 笔画 / 英文符号）。</summary>
+    /// <summary>默认键盘（手写 / 拼音 / 笔画 / 英文符号 / 数字）。</summary>
     public InputMode DefaultInputMode { get; set; } = InputMode.Handwriting;
 
     /// <summary>模糊音设置，默认全部关闭。</summary>

@@ -327,6 +327,21 @@ public class AppSettingsTests
     }
 
     [Fact]
+    public void NumbersDefaultKeyboard_SurvivesJsonAndNormalize()
+    {
+        const string json = "{\"DefaultInputMode\":\"Numbers\"}";
+        var settings = JsonSerializer.Deserialize<AppSettings>(json, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+        });
+
+        Assert.NotNull(settings);
+        Assert.Equal(InputMode.Numbers, settings.DefaultInputMode);
+        Assert.Equal(InputMode.Numbers, settings.Normalize().DefaultInputMode);
+    }
+
+    [Fact]
     public void Normalize_ResetsInvalidModeHotkey()
     {
         var settings = new AppSettings { ModeSwitchHotkey = "M" }.Normalize();

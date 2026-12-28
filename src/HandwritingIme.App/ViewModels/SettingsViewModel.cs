@@ -238,6 +238,7 @@ public partial class SettingsViewModel : ObservableObject
         new Choice<InputMode>(InputMode.Pinyin, "拼音"),
         new Choice<InputMode>(InputMode.Stroke, "笔画"),
         new Choice<InputMode>(InputMode.EnglishSymbol, "英文 / 符号"),
+        new Choice<InputMode>(InputMode.Numbers, "数字"),
     };
 
     public IReadOnlyList<Choice<PageKeys>> PageKeyOptions { get; } = new[]
