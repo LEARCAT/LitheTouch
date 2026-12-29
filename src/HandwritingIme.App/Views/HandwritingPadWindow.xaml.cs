@@ -60,6 +60,12 @@ public partial class HandwritingPadWindow : Window
     private long _mousePressAt;
     private ButtonBase? _mousePressButton;
 
+    // 同一按钮动作的幂等保护：触摸 / 鼠标双通道或事件重入时，短窗口内只执行一次，
+    // 避免数字 / 字母 / 符号重复上屏、语言键被连点两次而自动回退。
+    private ButtonBase? _lastActionButton;
+    private long _lastActionTicks;
+    private const long DuplicateActionGuardMs = 80;
+
     public HandwritingPadWindow(PadViewModel viewModel)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
@@ -419,8 +425,17 @@ public partial class HandwritingPadWindow : Window
         _activeTouchAt = NmCompat.TickCount64;
         _activeTouchStart = e.GetTouchPoint(this).Position;
         _activeTouchButton = FindButtonAncestor(e.OriginalSource as DependencyObject);
-        // 触摸不提升为鼠标事件，Button.IsPressed 不置位；手动驱动键帽按下反馈。
+        // 命中按钮时必须在此处标记已处理：WPF 的「触摸提升为鼠标事件」由 TouchDown
+        // 是否处理决定，仅在处理 TouchUp 时标记 Handled 不足以阻止提升的 MouseUp/Click。
+        // 若任其提升，同一次轻点会先由 PreviewTouchUp 触发按钮动作、再被提升的 Click
+        // 触发一次，造成数字 / 字母 / 符号重复上屏，以及语言键被连点两次而自动回退。
+        // 画布 / 空白处没有按钮祖先，不放行 Handled，手写与滑动手势照常进行。
+        if (_activeTouchButton is not null)
+        {
+            e.Handled = true;
+        }
 
+        // 触摸不提升为鼠标事件，Button.IsPressed 不置位；手动驱动键帽按下反馈。
         SetTouchPressed(_activeTouchButton, true);
         (Application.Current as App)?.BeginPadInteraction();
     }
@@ -435,6 +450,9 @@ public partial class HandwritingPadWindow : Window
         {
             return;
         }
+
+        // 先标记已处理再分发动作，避免同一次触摸有任何提升鼠标事件漏出。
+        e.Handled = true;
 
         var button = _activeTouchButton;
         var start = _activeTouchStart;
@@ -462,7 +480,6 @@ public partial class HandwritingPadWindow : Window
         }
 
         InvokeButtonClick(button);
-        e.Handled = true;
     }
 
     /// <summary>触摸按下时给按钮设按下态，驱动键帽按下反馈（Win8+ 下沉动画 / Win7 即时加深色）。</summary>
@@ -562,8 +579,19 @@ public partial class HandwritingPadWindow : Window
     /// 触发按钮的既有动作：优先执行 Command（候选 / 模式 / 工具键），
     /// 否则引发 Click 事件（虚拟键盘按键在 Click 里读 Tag 处理）。复用原有逻辑，避免分叉。
     /// </summary>
-    private static void InvokeButtonClick(ButtonBase button)
+    private void InvokeButtonClick(ButtonBase button)
     {
+        var now = NmCompat.TickCount64;
+        if (ReferenceEquals(_lastActionButton, button)
+            && _lastActionTicks != 0
+            && now - _lastActionTicks < DuplicateActionGuardMs)
+        {
+            return;
+        }
+
+        _lastActionButton = button;
+        _lastActionTicks = now;
+
         var command = button.Command;
         if (command is not null && command.CanExecute(button.CommandParameter))
         {
@@ -610,7 +638,20 @@ public partial class HandwritingPadWindow : Window
     /// <summary>真实鼠标抬起：快速点击时由 IsTouchPressed 接管 PressOverlay，补足一帧反馈。</summary>
     private void OnWindowPreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.StylusDevice is not null || e.ChangedButton != MouseButton.Left)
+        // 触摸提升来的 MouseUp 一律吞掉：按钮动作已由 PreviewTouchUp 统一分发，
+        // 若让提升的 MouseUp 继续冒泡，Button.Click 会再执行一次造成重复上屏。
+        // 手写笔迹由 StylusUp / InkCanvas 处理，不依赖提升的鼠标事件。
+        if (e.StylusDevice is not null)
+        {
+            if (e.ChangedButton == MouseButton.Left)
+            {
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (e.ChangedButton != MouseButton.Left)
         {
             return;
         }
