@@ -1361,6 +1361,26 @@
                                                        Style="{StaticResource SettingHint}" Margin="0,0,0,4" />
                                             <TextBlock Text="　　· 旗舰版：永久有效，除视觉功能外额外开放第三方手写识别后端与语音后端接入能力。"
                                                        Style="{StaticResource SettingHint}" />
+                                            <Border Background="{DynamicResource CanvasBackground}"
+                                                    BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
+                                                    CornerRadius="6" Padding="12" Margin="0,14,0,0">
+                                                <DockPanel LastChildFill="True">
+                                                    <Border DockPanel.Dock="Right" Background="White"
+                                                            BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="6" Margin="14,0,0,0"
+                                                            VerticalAlignment="Center">
+                                                        <Image Source="pack://application:,,,/HandwritingIme;component/Assets/qrcode-xianyu.jpg"
+                                                               Width="120" Height="120" Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="闲鱼购买与咨询" FontSize="13" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,6" />
+                                                        <TextBlock Text="使用闲鱼扫描右侧二维码联系作者，可咨询官方版授权购买、版本升级与换机重签；购买时请提供「授权信息」页显示的机器码。"
+                                                                   Style="{StaticResource SettingHint}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
                                         </StackPanel>
                                     </ScrollViewer>
                                 </TabItem>
@@ -1369,7 +1389,7 @@
                                     <TabItem.Header>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Lock}" Width="15" Height="15" Margin="0,0,6,0" />
-                                            <TextBlock Text="授权" VerticalAlignment="Center" />
+                                            <TextBlock Text="授权信息" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </TabItem.Header>
                                     <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
