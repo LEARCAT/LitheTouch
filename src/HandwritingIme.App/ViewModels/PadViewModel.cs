@@ -52,6 +52,8 @@ public partial class PadViewModel : ObservableObject
     private EnglishCaseState _englishCase = new();
     /// <summary>英文「单词」模式：false 为默认字母直上屏，true 为候选词模式。</summary>
     private bool _isEnglishWordMode;
+    /// <summary>最近一次切入英文态的时刻，用于忽略紧随其后的重复切换点击。</summary>
+    private long _englishEnteredTicks;
     /// <summary>英文字母直上屏的大小写：false 小写、true 大写（以键盘「小写/大写」键为准，忽略物理 CapsLock/Shift）。</summary>
     private bool _isEnglishUpper;
     private readonly List<RecognitionCandidate> _candidatePool = new();
@@ -1124,6 +1126,7 @@ public partial class PadViewModel : ObservableObject
         if (mode == InputMode.EnglishSymbol)
         {
             _englishCase.ResetSession();
+            _englishEnteredTicks = NmCompat.TickCount64;
         }
 
         StatusText = StatusMessageForMode();
@@ -1767,6 +1770,14 @@ public partial class PadViewModel : ObservableObject
         RefreshCodeCandidates();
         return true;
     }
+
+    /// <summary>
+    /// 刚切入英文态的极短时间内再次点到语言切换键时返回 true：
+    /// 这通常是触摸 / 鼠标双通道的重复点击或连点确认，不应启动「单击回中文」判定。
+    /// </summary>
+    public bool ShouldIgnoreRapidLanguageToggle()
+        => IsEnglishMode && InputModeTransitionPolicy.ShouldIgnoreRapidRepeatAfterEnteringEnglish(
+            NmCompat.TickCount64 - _englishEnteredTicks);
 
     /// <summary>键盘上的“中/英”切换：拼音 ⇄ 英文符号。</summary>
     public void ToggleKeyboardLanguage()
