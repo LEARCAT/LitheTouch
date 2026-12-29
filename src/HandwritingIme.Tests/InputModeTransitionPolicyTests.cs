@@ -64,4 +64,18 @@ public class InputModeTransitionPolicyTests
         Assert.False(InputModeTransitionPolicy.ShouldApplyPendingLanguageToggle(InputMode.Stroke));
         Assert.False(InputModeTransitionPolicy.ShouldApplyPendingLanguageToggle(InputMode.Handwriting));
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(50, true)]
+    [InlineData(259, true)]
+    [InlineData(260, false)]
+    [InlineData(1000, false)]
+    [InlineData(-1, false)]
+    public void RapidRepeatAfterEnteringEnglish_IsIgnoredOnlyWithinGuardWindow(long elapsedMs, bool expected)
+    {
+        Assert.Equal(
+            expected,
+            InputModeTransitionPolicy.ShouldIgnoreRapidRepeatAfterEnteringEnglish(elapsedMs));
+    }
 }
