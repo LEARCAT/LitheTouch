@@ -59,4 +59,14 @@ public static class InputModeTransitionPolicy
     /// </summary>
     public static bool ShouldApplyPendingLanguageToggle(InputMode modeAtExpiry)
         => modeAtExpiry == InputMode.EnglishSymbol;
+
+    /// <summary>
+    /// 刚切进英文态的短暂保护窗口（毫秒）。此时再次点到语言切换键，多半是
+    /// 触摸 / 鼠标双通道的重复点击或用户连点确认，必须忽略，不能启动
+    /// 「250ms 后自动回中文」的单击判定，否则表现为「刚切到英文又自己变回中文」。
+    /// </summary>
+    public const long EnglishEntryGuardMs = 260;
+
+    public static bool ShouldIgnoreRapidRepeatAfterEnteringEnglish(long elapsedMs)
+        => elapsedMs >= 0 && elapsedMs < EnglishEntryGuardMs;
 }
