@@ -1343,6 +1343,26 @@
                                     </TabItem.Header>
                                     <ScrollViewer Style="{StaticResource TouchScrollViewer}" VerticalScrollBarVisibility="Auto" Margin="6,8,0,0">
                                         <StackPanel Margin="0,0,10,0">
+                                            <Border Background="{DynamicResource CanvasBackground}"
+                                                    BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
+                                                    CornerRadius="6" Padding="12" Margin="0,0,0,14">
+                                                <DockPanel LastChildFill="True">
+                                                    <Border DockPanel.Dock="Right" Background="White"
+                                                            BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
+                                                            CornerRadius="4" Padding="6" Margin="14,0,0,0"
+                                                            VerticalAlignment="Center">
+                                                        <Image Source="pack://application:,,,/HandwritingIme;component/Assets/qrcode-xianyu.png"
+                                                               Width="132" Height="132" Stretch="Uniform"
+                                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Border>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="闲鱼购买与咨询" FontSize="13" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,6" />
+                                                        <TextBlock Text="使用闲鱼扫描右侧二维码联系作者，可咨询官方版授权购买、版本升级与换机重签；购买时请提供「授权信息」页显示的机器码。"
+                                                                   Style="{StaticResource SettingHint}" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
                                             <TextBlock Text="请认真阅读以下注意事项：" FontSize="13" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,8" />
                                             <TextBlock Text="1、授权码与机器码绑定，一台计算机对应一个授权码。请在购买时提供本页显示的机器码；填写授权码时其中的连字符“-”可输入也可省略。"
@@ -1361,26 +1381,6 @@
                                                        Style="{StaticResource SettingHint}" Margin="0,0,0,4" />
                                             <TextBlock Text="　　· 旗舰版：永久有效，除视觉功能外额外开放第三方手写识别后端与语音后端接入能力。"
                                                        Style="{StaticResource SettingHint}" />
-                                            <Border Background="{DynamicResource CanvasBackground}"
-                                                    BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
-                                                    CornerRadius="6" Padding="12" Margin="0,14,0,0">
-                                                <DockPanel LastChildFill="True">
-                                                    <Border DockPanel.Dock="Right" Background="White"
-                                                            BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
-                                                            CornerRadius="4" Padding="6" Margin="14,0,0,0"
-                                                            VerticalAlignment="Center">
-                                                        <Image Source="pack://application:,,,/HandwritingIme;component/Assets/qrcode-xianyu.jpg"
-                                                               Width="120" Height="120" Stretch="Uniform"
-                                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                                    </Border>
-                                                    <StackPanel VerticalAlignment="Center">
-                                                        <TextBlock Text="闲鱼购买与咨询" FontSize="13" FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource PanelForeground}" Margin="0,0,0,6" />
-                                                        <TextBlock Text="使用闲鱼扫描右侧二维码联系作者，可咨询官方版授权购买、版本升级与换机重签；购买时请提供「授权信息」页显示的机器码。"
-                                                                   Style="{StaticResource SettingHint}" />
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </Border>
                                         </StackPanel>
                                     </ScrollViewer>
                                 </TabItem>

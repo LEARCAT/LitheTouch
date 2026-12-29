@@ -72,7 +72,7 @@
     <EmbeddedResource Include="Assets\app.ico" LogicalName="HandwritingIme.Assets.app.ico" />
 
     <!-- 轻格分窗 11 种主题色的悬浮球 PNG（WPF Image 资源）与托盘 ICO（原生 HICON）。 -->
-    <Resource Include="Assets\qrcode-xianyu.jpg" />
+    <Resource Include="Assets\qrcode-xianyu.png" />
     <Resource Include="Assets\keycaps\lotuspink.png" />
     <Resource Include="Assets\keycaps\lotuspink_tint_modifier.png" />
     <Resource Include="Assets\keycaps\lotuspink_tint_action.png" />
