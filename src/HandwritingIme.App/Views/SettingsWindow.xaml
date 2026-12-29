@@ -1349,10 +1349,10 @@
                                                 <DockPanel LastChildFill="True">
                                                     <Border DockPanel.Dock="Right" Background="White"
                                                             BorderBrush="{DynamicResource CanvasBorder}" BorderThickness="1"
-                                                            CornerRadius="4" Padding="6" Margin="14,0,0,0"
+                                                            CornerRadius="4" Padding="2" Margin="14,0,0,0"
                                                             VerticalAlignment="Center">
                                                         <Image Source="pack://application:,,,/HandwritingIme;component/Assets/qrcode-xianyu.png"
-                                                               Width="132" Height="132" Stretch="Uniform"
+                                                               Width="152" Height="152" Stretch="Uniform"
                                                                RenderOptions.BitmapScalingMode="HighQuality" />
                                                     </Border>
                                                     <StackPanel VerticalAlignment="Center">
