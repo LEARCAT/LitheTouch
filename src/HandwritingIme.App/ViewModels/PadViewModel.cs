@@ -647,6 +647,16 @@ public partial class PadViewModel : ObservableObject
 
     partial void OnInputModeChanged(InputMode value)
     {
+        // 离开英文模式时清零「单词」子态：残留的 IsEnglishWordMode 会让拼音态点
+        // 「中文·英」先走 ToggleEnglishWordMode（被 !IsEnglishMode 拦下）而毫无反应。
+        if (InputModeTransitionPolicy.ShouldClearEnglishWordMode(value) && IsEnglishWordMode)
+        {
+            IsEnglishWordMode = false;
+            OnPropertyChanged(nameof(LanguageToggleLabel));
+            OnPropertyChanged(nameof(IsLanguageToggleActive));
+            OnPropertyChanged(nameof(CodePlaceholder));
+        }
+
         // 所有模式相关的派生属性统一并入 NotifyLayoutBindings，在同一 UI 帧去重通知，
         // 避免逐个通知引发多次键盘排版（实测一次逐条通知约 35ms，合并后只刷新一次）。
         // 每个模式有各自的键盘面与展开状态，切换时恢复（不再“一种布局打天下”）。
@@ -2883,6 +2893,13 @@ public partial class PadViewModel : ObservableObject
     [RelayCommand]
     private void SelectMode(InputMode mode)
     {
+        // 顶栏第一页签在英文态复用：英文 → 数字/符号二级面时它仍显示「英文」，
+        // 点它应恢复英文主面，不能直接切回拼音把英文/单词状态丢掉。
+        if (mode == InputMode.Pinyin)
+        {
+            mode = InputModeTransitionPolicy.ResolveFirstModeTabTarget(InputMode, IsFirstModeTabActive);
+        }
+
         // 显式点顶栏页签后，「返回」不再视为从手写面板进入二级键盘。
         _secondaryFromHandwriting = false;
 
