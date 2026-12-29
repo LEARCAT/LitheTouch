@@ -879,6 +879,15 @@ public partial class VirtualKeyboard : UserControl
         var action = InputModeTransitionPolicy.DecideLanguageToggleClick(
             _viewModel.InputMode, _viewModel.IsEnglishWordMode, _languageClickPending);
 
+        // 刚切入英文态时紧随其后的重复点击视为连点抖动，忽略而不是启动
+        // 「250ms 后自动回中文」的单击判定（双击进单词模式不受影响）。
+        if (action == InputModeTransitionPolicy.LanguageToggleAction.DoubleClickPending
+            && _viewModel.ShouldIgnoreRapidLanguageToggle())
+        {
+            CancelLanguageClickPending();
+            return;
+        }
+
         if (action == InputModeTransitionPolicy.LanguageToggleAction.ToggleLanguage)
         {
             CancelLanguageClickPending();
