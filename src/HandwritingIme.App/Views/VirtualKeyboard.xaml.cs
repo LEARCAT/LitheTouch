@@ -104,6 +104,12 @@ public partial class VirtualKeyboard : UserControl
                 _shift = false;
             }
 
+            // 模式切换时取消「英文·中」单击延迟判定，避免 250ms 后幽灵切回拼音/英文。
+            if (e.PropertyName == nameof(PadViewModel.InputMode))
+            {
+                CancelLanguageClickPending();
+            }
+
             Rebuild();
         }
         else if (e.PropertyName == nameof(PadViewModel.SymbolPageIndex))
@@ -870,29 +876,24 @@ public partial class VirtualKeyboard : UserControl
             return;
         }
 
-        // 单词态单击 → 直接回英文（不需要双击判定）。
-        if (_viewModel.IsEnglishWordMode)
-        {
-            _viewModel.ToggleEnglishWordMode();
-            return;
-        }
+        var action = InputModeTransitionPolicy.DecideLanguageToggleClick(
+            _viewModel.InputMode, _viewModel.IsEnglishWordMode, _languageClickPending);
 
-        // 中文态单击 → 直接进英文。
-        if (!_viewModel.IsEnglishMode)
+        if (action == InputModeTransitionPolicy.LanguageToggleAction.ToggleLanguage)
         {
+            CancelLanguageClickPending();
             _viewModel.ToggleKeyboardLanguage();
             return;
         }
 
-        // 英文态：双击判定。
-        if (_languageClickPending)
+        if (action == InputModeTransitionPolicy.LanguageToggleAction.ToggleWordMode)
         {
-            // 第二次点击：取消单击计时器，进入单词模式。
-            _languageClickPending = false;
-            _languageDoubleClickTimer?.Stop();
+            CancelLanguageClickPending();
             _viewModel.ToggleEnglishWordMode();
             return;
         }
+
+        // 英文态首次单击：延迟 DoubleClickMs 判定单击回中文 / 双击进单词。
 
         _languageClickPending = true;
         _languageDoubleClickTimer ??= new DispatcherTimer
@@ -905,11 +906,21 @@ public partial class VirtualKeyboard : UserControl
             if (_languageClickPending)
             {
                 _languageClickPending = false;
-                // 单击到期：英文态回中文。
-                _viewModel.ToggleKeyboardLanguage();
+                // 单击到期且仍处于英文态才回中文；模式已变化时不作幽灵切换。
+                if (_viewModel is not null
+                    && InputModeTransitionPolicy.ShouldApplyPendingLanguageToggle(_viewModel.InputMode))
+                {
+                    _viewModel.ToggleKeyboardLanguage();
+                }
             }
         };
         _languageDoubleClickTimer.Start();
+    }
+
+    private void CancelLanguageClickPending()
+    {
+        _languageClickPending = false;
+        _languageDoubleClickTimer?.Stop();
     }
 
     private const int DoubleClickMs = 250;
