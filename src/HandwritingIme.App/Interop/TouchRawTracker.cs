@@ -1,21 +1,30 @@
-using System.Collections.Generic;
+using System;
 using System.Runtime.InteropServices;
-using HandwritingIme.Core.Models;
 
 namespace HandwritingIme.App.Interop;
 
 /// <summary>
-/// 从 WM_TOUCH 原始消息读取触点屏幕物理坐标（TOUCHINPUT 以百分之一像素为单位）。
+/// 从 WM_TOUCH 原始消息读取触点的屏幕物理坐标（TOUCHINPUT 以百分之一像素为单位）。
 /// 触摸事件里的 <c>GetTouchPoint(this)</c> 是相对窗口的坐标：窗口一被拖动，这个坐标
 /// 就跟着反向变化，再叠加 PointToScreen 会把手势位移算成"窗口位移 + 相对坐标位移"，
-/// 快速拖动时形成正反馈导致悬浮球 / 面板乱飞。拖动改用这里的屏幕坐标，
+/// 快速拖动时形成正反馈导致悬浮球 / 面板乱飞。拖动统一改用这里的屏幕坐标，
 /// 与鼠标路径的 GetCursorPos 一样独立于窗口位置。
 /// 只读取消息数据、不标记 Handled，触摸句柄仍由 WPF 自己关闭。
+/// 触点数量最多 16，使用定长数组存储并复用 GetTouchInputInfo 的输入缓冲，
+/// 触摸高频回调时零分配；非 WM_TOUCH 消息直接返回，不做任何清理扫描。
 /// </summary>
 internal sealed class TouchRawTracker
 {
-    private readonly Dictionary<int, Entry> _points = new();
-    private int _lastId = -1;
+    private const int MaxTouchPoints = 16;
+    private const long PointExpiryMs = 2000;
+    private const long LastPointExpiryMs = 500;
+
+    private static readonly int TouchInputSize = Marshal.SizeOf(typeof(NativeMethods.TouchInput));
+
+    private readonly Entry[] _points = new Entry[MaxTouchPoints];
+    private readonly NativeMethods.TouchInput[] _buffer = new NativeMethods.TouchInput[MaxTouchPoints];
+    private int _pointCount;
+    private int _latestId = -1;
     private double _lastX;
     private double _lastY;
     private long _lastStamp;
@@ -23,35 +32,27 @@ internal sealed class TouchRawTracker
 
     private struct Entry
     {
-        public Entry(double x, double y, long stamp)
-        {
-            X = x;
-            Y = y;
-            Stamp = stamp;
-        }
-
+        public int Id;
         public double X;
         public double Y;
         public long Stamp;
     }
 
     /// <summary>在窗口消息钩子里调用；不是 WM_TOUCH 或读取失败时返回 false。</summary>
-    public bool TryHandleMessage(int msg, System.IntPtr wParam, System.IntPtr lParam)
+    public bool TryHandleMessage(int msg, IntPtr wParam, IntPtr lParam)
     {
-        if (msg != NativeMethods.WmTouch || lParam == System.IntPtr.Zero || wParam == System.IntPtr.Zero)
+        if (msg != NativeMethods.WmTouch || lParam == IntPtr.Zero || wParam == IntPtr.Zero)
         {
-            Prune();
             return false;
         }
 
         var count = (int)(wParam.ToInt64() & 0xFFFF);
-        if (count <= 0 || count > 16)
+        if (count <= 0 || count > MaxTouchPoints)
         {
             return false;
         }
 
-        var inputs = new NativeMethods.TouchInput[count];
-        if (!NativeMethods.GetTouchInputInfo(lParam, count, inputs, Marshal.SizeOf(typeof(NativeMethods.TouchInput))))
+        if (!NativeMethods.GetTouchInputInfo(lParam, count, _buffer, TouchInputSize))
         {
             return false;
         }
@@ -59,7 +60,7 @@ internal sealed class TouchRawTracker
         var now = NmCompat.TickCount64;
         for (var i = 0; i < count; i++)
         {
-            var input = inputs[i];
+            var input = _buffer[i];
             var x = input.X / 100.0;
             var y = input.Y / 100.0;
             // 抬起消息里的坐标也记下来：触摸拖动收尾时用最后一刻的真实位置定位。
@@ -67,24 +68,25 @@ internal sealed class TouchRawTracker
             _lastY = y;
             _lastStamp = now;
             _hasLast = true;
+
             if ((input.DwFlags & NativeMethods.TouchEventFlagUp) != 0)
             {
-                _points.Remove(input.DwID);
+                Remove(input.DwID);
                 continue;
             }
 
-            _points[input.DwID] = new Entry(x, y, now);
-            _lastId = input.DwID;
+            Upsert(input.DwID, x, y, now);
+            _latestId = input.DwID;
         }
 
-        Prune();
+        Prune(now);
         return true;
     }
 
     /// <summary>最近一次 WM_TOUCH 里出现的触点坐标（含抬起那一帧），用于拖动收尾定位。</summary>
     public bool TryGetLastPoint(out double x, out double y)
     {
-        if (_hasLast && NmCompat.TickCount64 - _lastStamp <= 500)
+        if (_hasLast && NmCompat.TickCount64 - _lastStamp <= LastPointExpiryMs)
         {
             x = _lastX;
             y = _lastY;
@@ -101,26 +103,22 @@ internal sealed class TouchRawTracker
     {
         get
         {
-            Prune();
-            return _lastId;
+            Prune(NmCompat.TickCount64);
+            return _latestId;
         }
     }
 
     /// <summary>取指定触点的屏幕物理坐标；该触点已抬起/过期时回落到最近活动触点。</summary>
     public bool TryGetPoint(int id, out double x, out double y)
     {
-        Prune();
-        if (id >= 0 && _points.TryGetValue(id, out var entry))
+        Prune(NmCompat.TickCount64);
+        if (id >= 0 && TryFind(id, out x, out y))
         {
-            x = entry.X;
-            y = entry.Y;
             return true;
         }
 
-        if (_lastId >= 0 && _points.TryGetValue(_lastId, out var latest))
+        if (_latestId >= 0 && TryFind(_latestId, out x, out y))
         {
-            x = latest.X;
-            y = latest.Y;
             return true;
         }
 
@@ -129,40 +127,98 @@ internal sealed class TouchRawTracker
         return false;
     }
 
-    private void Prune()
+    private bool TryFind(int id, out double x, out double y)
     {
-        var now = NmCompat.TickCount64;
-        List<int>? expired = null;
-        foreach (var pair in _points)
+        for (var i = 0; i < _pointCount; i++)
         {
-            if (now - pair.Value.Stamp <= 2000)
+            if (_points[i].Id == id)
+            {
+                x = _points[i].X;
+                y = _points[i].Y;
+                return true;
+            }
+        }
+
+        x = 0;
+        y = 0;
+        return false;
+    }
+
+    private void Upsert(int id, double x, double y, long stamp)
+    {
+        for (var i = 0; i < _pointCount; i++)
+        {
+            if (_points[i].Id == id)
+            {
+                _points[i].X = x;
+                _points[i].Y = y;
+                _points[i].Stamp = stamp;
+                return;
+            }
+        }
+
+        if (_pointCount < MaxTouchPoints)
+        {
+            _points[_pointCount++] = new Entry { Id = id, X = x, Y = y, Stamp = stamp };
+        }
+    }
+
+    private void Remove(int id)
+    {
+        for (var i = 0; i < _pointCount; i++)
+        {
+            if (_points[i].Id != id)
             {
                 continue;
             }
 
-            (expired ??= new List<int>()).Add(pair.Key);
+            _points[i] = _points[--_pointCount];
+            _points[_pointCount] = default;
+            return;
         }
+    }
 
-        if (expired is not null)
+    private void Prune(long now)
+    {
+        var i = 0;
+        while (i < _pointCount)
         {
-            foreach (var id in expired)
+            if (now - _points[i].Stamp > PointExpiryMs)
             {
-                _points.Remove(id);
+                _points[i] = _points[--_pointCount];
+                _points[_pointCount] = default;
+            }
+            else
+            {
+                i++;
             }
         }
 
-        if (_lastId >= 0 && !_points.ContainsKey(_lastId))
+        if (_latestId >= 0 && !HasPoint(_latestId))
         {
-            _lastId = -1;
+            _latestId = -1;
             var newest = long.MinValue;
-            foreach (var pair in _points)
+            for (var j = 0; j < _pointCount; j++)
             {
-                if (pair.Value.Stamp >= newest)
+                if (_points[j].Stamp >= newest)
                 {
-                    newest = pair.Value.Stamp;
-                    _lastId = pair.Key;
+                    newest = _points[j].Stamp;
+                    _latestId = _points[j].Id;
                 }
             }
         }
+    }
+
+    private bool HasPoint(int id)
+    {
+        for (var i = 0; i < _pointCount; i++)
+        {
+            if (_points[i].Id == id)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
