@@ -35,6 +35,16 @@ public partial class FloatingBallWindow : Window
     private bool _dragging;
     private bool _moved;
     private bool _dragHwndCaptured;
+    // 触摸拖动 / 轻点走独立状态：触摸不会产生 Win32 鼠标捕获与光标位移，
+    // 不能复用 SetCapture + GetCursorPos 的鼠标路径。
+    private bool _touchDragging;
+    private bool _touchMoved;
+    private int _touchDragId = -1;
+    private double _touchOriginX;
+    private double _touchOriginY;
+    private double _touchDragScale = 1;
+    private double _touchLeft;
+    private double _touchTop;
     private double _dragOriginScreenX;
     private double _dragOriginScreenY;
     private double _dragScale = 1;
@@ -375,6 +385,97 @@ public partial class FloatingBallWindow : Window
         }
 
         SnapAndReport();
+    }
+
+    // ---- 触摸路径：显式处理 Touch 事件，不依赖触摸提升出的鼠标事件与系统光标 ----
+
+    private void OnBallTouchDown(object sender, TouchEventArgs e)
+    {
+        // 上一次触摸若不完整（例如系统手势打断）先复位，避免状态残留。
+        if (_touchDragging)
+        {
+            EndTouchDrag();
+        }
+
+        if (_dragging || _dragHwndCaptured)
+        {
+            EndBallDrag();
+        }
+
+        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        _touchDragging = true;
+        _touchMoved = false;
+        _touchDragId = e.TouchDevice.Id;
+        _touchOriginX = point.X;
+        _touchOriginY = point.Y;
+        _touchDragScale = WindowInterop.GetScaleFactorAt((int)point.X, (int)point.Y);
+        if (_touchDragScale <= 0)
+        {
+            _touchDragScale = 1;
+        }
+        _touchLeft = Left;
+        _touchTop = Top;
+        BallRoot.CaptureTouch(e.TouchDevice);
+        // 处理 TouchDown 可阻止 WPF 再提升为鼠标事件，避免与鼠标路径重复触发。
+        e.Handled = true;
+    }
+
+    private void OnBallTouchMove(object sender, TouchEventArgs e)
+    {
+        if (!_touchDragging || e.TouchDevice.Id != _touchDragId)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (_locked)
+        {
+            return;
+        }
+
+        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        var dx = (point.X - _touchOriginX) / _touchDragScale;
+        var dy = (point.Y - _touchOriginY) / _touchDragScale;
+        // 手指轻点会有 1~5 DIP 抖动：阈值放宽到 8，避免轻点被误判成拖动。
+        if (!_touchMoved && Math.Abs(dx) + Math.Abs(dy) < 8)
+        {
+            return;
+        }
+
+        _touchMoved = true;
+        Left = _touchLeft + dx;
+        Top = _touchTop + dy;
+    }
+
+    private void OnBallTouchUp(object sender, TouchEventArgs e)
+    {
+        if (!_touchDragging || e.TouchDevice.Id != _touchDragId)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var wasMoved = _touchMoved;
+        EndTouchDrag();
+        if (!wasMoved)
+        {
+            OpenPadRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        SnapAndReport();
+    }
+
+    private void EndTouchDrag()
+    {
+        if (!_touchDragging)
+        {
+            return;
+        }
+
+        _touchDragging = false;
+        _touchMoved = false;
+        _touchDragId = -1;
     }
 
     private void OnBallRightButtonUp(object sender, MouseButtonEventArgs e)
