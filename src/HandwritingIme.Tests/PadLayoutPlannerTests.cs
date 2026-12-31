@@ -154,22 +154,22 @@ public class PadLayoutPlannerTests
     public void TotalHeight_IsSumOfVisibleRegions()
     {
         var handwriting = Plan(Handwriting, PadKeyboardFace.None);
-        // 手写面板 = 外框(22) + 页签栏(52) + 候选条(64) + 画布(168) = 306。
-        Assert.Equal(306, handwriting.TotalHeight);
+        // 手写面板 = 外框(22) + 页签栏(40) + 候选条(64) + 画布(168) = 294。
+        Assert.Equal(294, handwriting.TotalHeight);
 
-        // 键盘模式 = 外框(22) + 顶栏(52) + 候选条(64) + 键盘(191) = 329。
+        // 键盘模式 = 外框(22) + 顶栏(40) + 候选条(64) + 键盘(191) = 317。
         var pinyin = Plan(Pinyin, PadKeyboardFace.Letters);
-        Assert.Equal(329, pinyin.TotalHeight);
+        Assert.Equal(317, pinyin.TotalHeight);
 
         var nine = Plan(Pinyin, PadKeyboardFace.NineKey);
-        Assert.Equal(329, nine.TotalHeight);
+        Assert.Equal(317, nine.TotalHeight);
 
         var stroke = Plan(Stroke, PadKeyboardFace.Strokes);
-        Assert.Equal(329, stroke.TotalHeight);
+        Assert.Equal(317, stroke.TotalHeight);
 
-        // 符号面 4 行符号 + 1 行功能键 = 5 行：默认自然高度 = 329 + 40 + 5 = 374。
+        // 符号面 4 行符号 + 1 行功能键 = 5 行：默认自然高度 = 317 + 40 + 5 = 362。
         var symbols = Plan(English, PadKeyboardFace.Symbols);
-        Assert.Equal(374, symbols.TotalHeight);
+        Assert.Equal(362, symbols.TotalHeight);
 
         // 手写面板按参考图等比缩放后（候选 64 + 画布区 168）比带键盘的编码模式矮，
         // 不再用“两者接近”这条旧断言。
@@ -179,10 +179,10 @@ public class PadLayoutPlannerTests
     public void SizeTiers_ScaleAdaptiveKeyHeight()
     {
         // 560 宽基准键高 38.6 被 40 的下限托住，所以小 / 中同高；大 / 特大才拉开。
-        Assert.Equal(329, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Small).TotalHeight);
-        Assert.Equal(329, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Medium).TotalHeight);
-        Assert.Equal(339, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Large).TotalHeight);
-        Assert.Equal(357.4, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.ExtraLarge).TotalHeight, 1);
+        Assert.Equal(317, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Small).TotalHeight);
+        Assert.Equal(317, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Medium).TotalHeight);
+        Assert.Equal(327, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.Large).TotalHeight);
+        Assert.Equal(345.4, Plan(Pinyin, PadKeyboardFace.Strokes, size: KeyboardKeySize.ExtraLarge).TotalHeight, 1);
     }
     [Fact]
     public void TotalHeight_MatchesComponentHeights()

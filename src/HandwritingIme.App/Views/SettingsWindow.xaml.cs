@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using HandwritingIme.App.Interop;
 using HandwritingIme.App.ViewModels;
 using HandwritingIme.Core.Models;
 using HandwritingIme.Core.Services;
@@ -26,6 +28,13 @@ public partial class SettingsWindow : Window
 
         // 点击设置窗口时换到手写板之上；写字板点击时再换回来。
         Activated += (_, _) => (Application.Current as App)?.BringSettingsAbovePad(this);
+        SourceInitialized += OnSourceInitialized;
+        LostTouchCapture += OnWindowLostTouchCapture;
+        Closed += (_, _) =>
+        {
+            EndDrag();
+            EndTouchDrag();
+        };
     }
 
     /// <summary>保存后的新设置（用户取消时为 null）。</summary>
@@ -124,21 +133,172 @@ public partial class SettingsWindow : Window
         Close();
     }
 
+    // 拖动逻辑与手写板一致：鼠标走 Win32 SetCapture + 系统指针绝对位移，
+    // 触摸走共享的 TouchDragState（系统指针跟随时 1:1，不跟随时带阻尼回退）。
+    private HwndSource? _source;
+    private bool _dragging;
+    private bool _dragMoved;
+    private int _dragStartCursorX;
+    private int _dragStartCursorY;
+    private int _lastCursorX;
+    private int _lastCursorY;
+    private double _dragScale = 1;
+    private bool _dragHwndCaptured;
+
+    private int _touchDragId = -1;
+    private int _closeTouchId = -1;
+    private TouchDragState _touchDrag;
+    private UIElement? _touchDragCapture;
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var handle = WindowInterop.GetHandle(this);
+        _source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
+        _source?.AddHook(WndProc);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeMethods.WmMouseMove && _dragging)
+        {
+            ApplyDragDelta();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmLButtonUp && _dragging)
+        {
+            EndDrag();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmCaptureChanged && _dragHwndCaptured)
+        {
+            EndDrag(releaseCapture: false);
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        return IntPtr.Zero;
+    }
+
     /// <summary>自绘标题栏拖动（WindowStyle=None 时没有系统标题栏）。</summary>
     private void OnTitleBarMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || IsInsideTitleButton(e.OriginalSource as DependencyObject))
+        if (e.Handled || e.ChangedButton != MouseButton.Left || e.StylusDevice is not null
+            || IsInsideTitleButton(e.OriginalSource as DependencyObject))
         {
             return;
         }
 
-        try
+        BeginDrag(sender, e);
+    }
+
+    private void BeginDrag(object sender, MouseButtonEventArgs e)
+    {
+        if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
         {
-            DragMove();
+            return;
         }
-        catch (InvalidOperationException)
+
+        var hwnd = WindowInterop.GetHandle(this);
+        if (hwnd == IntPtr.Zero)
         {
-            // 鼠标已经抬起时 DragMove 会抛异常，忽略即可。
+            return;
+        }
+
+        _dragging = true;
+        _dragMoved = false;
+        _dragStartCursorX = x;
+        _dragStartCursorY = y;
+        _lastCursorX = x;
+        _lastCursorY = y;
+        _dragScale = WindowInterop.GetScaleFactorAt(x, y);
+        if (_dragScale <= 0)
+        {
+            _dragScale = 1;
+        }
+
+        // 先清掉 WPF 内部捕获，再用 Win32 SetCapture 接管，拖出窗口松手也不会卡住。
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+
+        NativeMethods.SetCapture(hwnd);
+        _dragHwndCaptured = NativeMethods.GetCapture() == hwnd;
+        if (!_dragHwndCaptured && sender is IInputElement element)
+        {
+            Mouse.Capture(element);
+        }
+
+        e.Handled = true;
+    }
+
+    /// <summary>Win32 拖动增量：按物理像素位移更新窗口 DIP 坐标。</summary>
+    private void ApplyDragDelta()
+    {
+        if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        if (!_dragMoved)
+        {
+            if (Math.Abs(x - _dragStartCursorX) + Math.Abs(y - _dragStartCursorY) < 3)
+            {
+                return;
+            }
+
+            _dragMoved = true;
+        }
+
+        Left += (x - _lastCursorX) / _dragScale;
+        Top += (y - _lastCursorY) / _dragScale;
+        _lastCursorX = x;
+        _lastCursorY = y;
+    }
+
+    private void EndDrag(bool releaseCapture = true)
+    {
+        if (!_dragging && !_dragHwndCaptured)
+        {
+            return;
+        }
+
+        var hadHwndCapture = _dragHwndCaptured;
+        _dragging = false;
+        _dragMoved = false;
+        _dragHwndCaptured = false;
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+
+        if (releaseCapture && hadHwndCapture)
+        {
+            NativeMethods.ReleaseCapture();
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_dragging && !_dragHwndCaptured && e.LeftButton == MouseButtonState.Pressed)
+        {
+            ApplyDragDelta();
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_dragging || _dragHwndCaptured)
+        {
+            EndDrag();
+            e.Handled = true;
         }
     }
 
@@ -164,12 +324,6 @@ public partial class SettingsWindow : Window
         return false;
     }
 
-    // 自绘标题栏触摸拖动：Win7 上 DragMove 对触摸不可靠，改用触点位移直接改窗口坐标。
-    private int _titleTouchId = -1;
-    private int _closeTouchId = -1;
-    private Point _titleTouchOrigin;
-    private Point _windowOrigin;
-
     private void OnTitleBarTouchDown(object sender, TouchEventArgs e)
     {
         // 关闭按钮：触摸不提升为鼠标事件，Button.Click 不会触发；
@@ -184,27 +338,32 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (_titleTouchId != -1)
+        if (_touchDragId != -1)
         {
             return;
         }
 
-        _titleTouchId = e.TouchDevice.Id;
-        _titleTouchOrigin = e.GetTouchPoint(this).Position;
-        _windowOrigin = new Point(Left, Top);
+        var rel = e.GetTouchPoint(this).Position;
+        _touchDragId = e.TouchDevice.Id;
+        _touchDrag.Begin(rel.X, rel.Y);
+        _touchDragCapture = sender as UIElement;
+        _touchDragCapture?.CaptureTouch(e.TouchDevice);
         e.Handled = true;
     }
 
     private void OnTitleBarTouchMove(object sender, TouchEventArgs e)
     {
-        if (e.TouchDevice.Id != _titleTouchId)
+        if (e.TouchDevice.Id != _touchDragId)
         {
             return;
         }
 
-        var current = e.GetTouchPoint(this).Position;
-        Left = _windowOrigin.X + (current.X - _titleTouchOrigin.X);
-        Top = _windowOrigin.Y + (current.Y - _titleTouchOrigin.Y);
+        var rel = e.GetTouchPoint(this).Position;
+        if (_touchDrag.TryMove(rel.X, rel.Y, Left, Top, 6, out var left, out var top))
+        {
+            Left = left;
+            Top = top;
+        }
         e.Handled = true;
     }
 
@@ -218,13 +377,45 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        if (e.TouchDevice.Id != _titleTouchId)
+        if (e.TouchDevice.Id != _touchDragId)
         {
             return;
         }
 
-        _titleTouchId = -1;
+        var rel = e.GetTouchPoint(this).Position;
+        if (_touchDrag.Moved && _touchDrag.TryFinish(rel.X, rel.Y, Left, Top, out var left, out var top))
+        {
+            Left = left;
+            Top = top;
+        }
+
+        EndTouchDrag();
         e.Handled = true;
+    }
+
+    private void EndTouchDrag()
+    {
+        if (_touchDragId == -1)
+        {
+            return;
+        }
+
+        _touchDragId = -1;
+        _touchDrag.Reset();
+        _touchDragCapture = null;
+    }
+
+    private void OnWindowLostTouchCapture(object sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id == _touchDragId)
+        {
+            EndTouchDrag();
+        }
+
+        if (e.TouchDevice.Id == _closeTouchId)
+        {
+            _closeTouchId = -1;
+        }
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)

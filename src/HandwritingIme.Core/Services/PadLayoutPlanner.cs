@@ -22,8 +22,12 @@ public static class PadLayoutPlanner
     /// <summary>外框：1px 边框 ×2 + 10 DIP 内边距 ×2。</summary>
     public const double ChromeHeight = 22;
 
-    /// <summary>模式条行高（参考图的顶部工具栏是“图标 + 文字”上下排的品牌页签，需要 52 DIP）。</summary>
-    public const double ModeBarHeight = 52;
+    /// <summary>
+    /// 模式条行高：30 DIP 页签内容 + 10 DIP 下间距。
+    /// 与面板四周 10 DIP 内边距、候选条下 10 DIP 间距保持一致；
+    /// 省下的高度全部让给画布 / 键盘内容区。
+    /// </summary>
+    public const double ModeBarHeight = 40;
 
     /// <summary>
     /// 手写模式同样显示顶部模式页签栏：多文手写面板顶部就是

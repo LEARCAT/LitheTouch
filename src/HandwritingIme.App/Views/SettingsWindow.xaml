@@ -9,7 +9,8 @@
         Height="520"
         ResizeMode="NoResize"
         WindowStyle="None"
-        Background="{DynamicResource PanelBackground}"
+        AllowsTransparency="True"
+        Background="Transparent"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="True"
         FontFamily="Microsoft YaHei UI, Segoe UI"
@@ -18,13 +19,6 @@
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         PreviewKeyDown="OnWindowPreviewKeyDown">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0"
-                      ResizeBorderThickness="0"
-                      GlassFrameThickness="0"
-                      CornerRadius="0"
-                      UseAeroCaptionButtons="False" />
-    </WindowChrome.WindowChrome>
 
     <Window.Resources>
         <!-- 授权成功专用绿色，不受图标配色（石墨/松绿等）影响。 -->
@@ -296,7 +290,7 @@
                     <ControlTemplate TargetType="TabControl">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="152" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
@@ -358,10 +352,10 @@
         <!-- 标题栏关闭按钮：无外框、无悬停底框，也不弹 ToolTip（触摸时气泡和手型光标会干扰关闭）。 -->
         <Style x:Key="TitleBarCloseButton" TargetType="Button">
             <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="0,-2,0,0" />
             <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Top" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource PanelForeground}" />
             <Setter Property="BorderThickness" Value="0" />
@@ -422,13 +416,13 @@
         </Style>
     </Window.Resources>
 
-    <!-- 不透明窗口启用 ClearType；阴影交给 WindowChrome 的系统原生投影。 -->
+    <!-- 透明分层窗口与手写板一致：外框 12 圆角，内容裁到 11 圆角。 -->
     <Border Background="{DynamicResource PanelBackground}"
             BorderBrush="{DynamicResource PanelBorder}"
             BorderThickness="1"
-            CornerRadius="0">
-        <Border CornerRadius="0" controls:RoundedClip.Radius="0" Background="Transparent">
-            <Grid>
+            CornerRadius="12">
+        <Border CornerRadius="11" controls:RoundedClip.Radius="11" Background="Transparent">
+            <Grid Margin="20">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -438,13 +432,13 @@
                 <!-- 自绘标题栏：拖动移动，右侧关闭 -->
                 <Grid Grid.Row="0"
                       x:Name="TitleBar"
-                      Height="54"
+                      Height="40"
                       Background="Transparent"
                       MouseLeftButtonDown="OnTitleBarMouseDown"
                       PreviewTouchDown="OnTitleBarTouchDown"
                       PreviewTouchMove="OnTitleBarTouchMove"
                       PreviewTouchUp="OnTitleBarTouchUp">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0">
                         <TextBlock Text="轻格手写"
                                    FontSize="14"
                                    FontWeight="SemiBold"
@@ -471,7 +465,7 @@
                             TabStripPlacement="Left"
                             Style="{StaticResource SettingsTabControl}"
                             SelectionChanged="OnSettingsTabSelectionChanged"
-                            Margin="20,0,20,0">
+                            Margin="0">
                     <!-- 1. 键盘布局（原「键盘」基础设置已并入本页） -->
                     <TabItem Style="{StaticResource NavItemStyle}">
                         <TabItem.Header>
@@ -1740,7 +1734,7 @@
                 </TabControl>
 
                 <!-- 底部操作条：左侧错误提示 / 版本，右侧取消与保存 -->
-                <Grid Grid.Row="2" Margin="20,10,20,14">
+                <Grid Grid.Row="2" Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
