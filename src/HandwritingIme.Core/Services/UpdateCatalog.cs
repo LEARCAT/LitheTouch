@@ -339,12 +339,11 @@ public static class UpdateCatalog
         }
 
         var primary = PickRelease(gitee.FirstOrDefault(), github.FirstOrDefault());
-        // 列表不一定按版本号排序：确保挑出版本号最高的那一条。
+        // 列表不一定按版本号排序：版本号优先，同版本优先带真实安装包附件的一端，
+        // 避免「仅有版本探测、无附件」的条目盖住另一端可下载的安装包。
         foreach (var candidate in all)
         {
-            var candidateVersion = ParseVersion(candidate.Version);
-            var primaryVersion = primary is null ? null : ParseVersion(primary.Version);
-            if (candidateVersion is not null && (primaryVersion is null || candidateVersion > primaryVersion))
+            if (IsBetterRelease(candidate, primary))
             {
                 primary = candidate;
             }
@@ -366,6 +365,41 @@ public static class UpdateCatalog
             primary,
             primary.Version,
             forced is not null);
+    }
+
+    /// <summary>版本更高者优先；同版本按「真实附件 → 下载地址 → 强制标记」择优。</summary>
+    private static bool IsBetterRelease(UpdateRelease candidate, UpdateRelease? current)
+    {
+        var candidateVersion = ParseVersion(candidate.Version);
+        if (candidateVersion is null)
+        {
+            return false;
+        }
+
+        if (current is null)
+        {
+            return true;
+        }
+
+        var currentVersion = ParseVersion(current.Version);
+        if (currentVersion is null || candidateVersion > currentVersion)
+        {
+            return true;
+        }
+        if (candidateVersion < currentVersion)
+        {
+            return false;
+        }
+
+        if (candidate.HasAsset != current.HasAsset)
+        {
+            return candidate.HasAsset;
+        }
+        if ((candidate.InstallerUrl is not null) != (current.InstallerUrl is not null))
+        {
+            return candidate.InstallerUrl is not null;
+        }
+        return candidate.IsForced && !current.IsForced;
     }
 
     public static UpdateCheckResult Evaluate(string currentVersion, UpdateRelease? gitee, UpdateRelease? github)
