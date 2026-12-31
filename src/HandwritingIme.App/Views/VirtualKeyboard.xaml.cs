@@ -30,6 +30,12 @@ public partial class VirtualKeyboard : UserControl
     private static readonly FontFamily SymbolKeyFontFamily =
         new("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI");
 
+    // 表情 / 交通工具等 emoji 字形：Win7 自带的字体没有这些码位，统一用内嵌的 Noto Emoji
+    // （SIL OFL 1.1，随程序打包为 WPF 资源字体），避免键帽显示成方块。
+    private static readonly FontFamily EmojiKeyFontFamily = new(
+        new Uri("pack://application:,,,/HandwritingIme;component/"),
+        "./Assets/Fonts/#Noto Emoji");
+
     /// <summary>
     /// 一帧键盘的渲染上下文：整块网格的字体 / 文案 / 高亮完全由它决定，
     /// 不再在逐键创建时读取实时 ViewModel。否则空闲预热在别的模式下构建的缓存网格
@@ -821,7 +827,7 @@ public partial class VirtualKeyboard : UserControl
             };
             if (isSymbolKey)
             {
-                label.FontFamily = SymbolKeyFontFamily;
+                label.FontFamily = ContainsEmoji(displayLabel) ? EmojiKeyFontFamily : SymbolKeyFontFamily;
             }
             // 中文·英 的间隔号在字体里是小号字形，直接跟汉字同号渲染会显得
             // 「高度不一致 / 大小不一致」；单独放大间隔号并居中基线。
@@ -896,6 +902,35 @@ public partial class VirtualKeyboard : UserControl
             ActiveModifierStyle = (Style)owner.FindResource("ActiveModifierKeyStyle");
         }
     }
+
+    /// <summary>
+    /// 判断键帽文本是否需要走内嵌 Noto Emoji：补充平面 emoji、变体选择符 / 键帽组合符，
+    /// 以及表情 / 交通工具分类里那些位于 BMP 的 emoji 字符（其余符号仍用系统符号字体）。
+    /// </summary>
+    private static bool ContainsEmoji(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        foreach (var ch in text)
+        {
+            if (char.IsSurrogate(ch) || ch == '\uFE0F' || ch == '\u20E3')
+            {
+                return true;
+            }
+
+            if (EmojiBmpChars.IndexOf(ch) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private const string EmojiBmpChars = "⌚⌨☀☕☹⛄⛵✈✌✍✏✨❄❣❤⭐⚓⛽";
 
     /// <summary>
     /// 按可用宽度估算文字能放下的最大字号：中文按 1 个字宽、拉丁 / 数字按 0.56 个字宽；
