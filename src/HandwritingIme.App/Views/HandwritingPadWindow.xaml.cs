@@ -48,8 +48,8 @@ public partial class HandwritingPadWindow : Window
     private bool _categoryDragging;
     private bool _categoryDragMoved;
     private double _categoryDragStartX;
-    private double _categoryDragLastX;
     private double _categoryDragStartOffset;
+    private bool _arrowsUpdatePending;
     private int? _categoryClickIndex;
     private int _categoryTouchId = -1;
     private double _categoryTouchStartX;
@@ -173,8 +173,8 @@ public partial class HandwritingPadWindow : Window
         }
         else if (e.PropertyName == nameof(PadViewModel.IsSymbolsFace))
         {
-            // 切进/切出符号面板后布局才定，稍后再算箭头可用态。
-            Dispatcher.BeginInvoke(new Action(UpdateSymbolCategoryArrows));
+            // 切进/切出符号面板后布局才定，稍后再算箭头可用态（同一帧多次变更只排一次）。
+            ScheduleSymbolCategoryArrowsUpdate();
             if (_viewModel.IsSymbolsFace)
             {
                 // 符号面板首次展开时窗口高度会变化，Win7 分层窗口首帧可能残留上一帧的分块
@@ -191,6 +191,22 @@ public partial class HandwritingPadWindow : Window
         var container = SymbolCategoryItems.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
         container?.BringIntoView(new Rect(0, 0, container.ActualWidth, container.ActualHeight));
         UpdateSymbolCategoryArrows();
+    }
+
+    /// <summary>同一 UI 帧内多次请求只排队一次，避免布局变更风暴堆积回调。</summary>
+    private void ScheduleSymbolCategoryArrowsUpdate()
+    {
+        if (_arrowsUpdatePending)
+        {
+            return;
+        }
+
+        _arrowsUpdatePending = true;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _arrowsUpdatePending = false;
+            UpdateSymbolCategoryArrows();
+        }));
     }
 
     /// <summary>分类栏的鼠标滚轮改为横向滚动（ScrollViewer 默认只吃垂直滚轮）。</summary>
@@ -218,7 +234,6 @@ public partial class HandwritingPadWindow : Window
         _categoryDragging = true;
         _categoryDragMoved = false;
         _categoryDragStartX = e.GetPosition(SymbolCategoryScroller).X;
-        _categoryDragLastX = _categoryDragStartX;
         _categoryDragStartOffset = SymbolCategoryScroller.HorizontalOffset;
         // 鼠标捕获后 MouseUp 的 OriginalSource 会变成 ScrollViewer，不能用它反查分类；
         // 这里在按下时按坐标命中分类项，点击 / 拖动都在抬起时统一处理。
@@ -290,7 +305,6 @@ public partial class HandwritingPadWindow : Window
         }
 
         var delta = e.GetPosition(SymbolCategoryScroller).X - _categoryDragStartX;
-        _categoryDragLastX = e.GetPosition(SymbolCategoryScroller).X;
         if (!_categoryDragMoved)
         {
             if (Math.Abs(delta) < 5)
