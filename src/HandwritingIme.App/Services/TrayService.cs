@@ -310,9 +310,17 @@ public sealed class TrayService : IDisposable
             // 退出路径忽略。
         }
 
+        // 缓存图标逐个兜底释放：单个 HICON 释放失败不能中断退出路径上的其余清理。
         foreach (var icon in _icons.Values)
         {
-            icon.Dispose();
+            try
+            {
+                icon.Dispose();
+            }
+            catch (Exception)
+            {
+                // 退出路径忽略。
+            }
         }
 
         _icons.Clear();
