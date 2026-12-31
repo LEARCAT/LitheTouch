@@ -825,8 +825,6 @@
                                           Grid.Column="1"
                                           HorizontalScrollBarVisibility="Hidden"
                                           VerticalScrollBarVisibility="Disabled"
-                                          PanningMode="HorizontalOnly"
-                                          IsManipulationEnabled="True"
                                           PreviewMouseWheel="OnSymbolCategoryMouseWheel"
                                           PreviewMouseLeftButtonDown="OnSymbolCategoryDragStart"
                                           PreviewMouseLeftButtonUp="OnSymbolCategoryDragEnd"
