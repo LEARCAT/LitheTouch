@@ -80,6 +80,9 @@ public partial class VirtualKeyboard : UserControl
                 _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             }
 
+            _prewarmPrepared = false;
+            _prewarmScheduled = false;
+            _prewarmQueue.Clear();
             Rebuild();
         }
     }
@@ -138,6 +141,9 @@ public partial class VirtualKeyboard : UserControl
     /// <summary>空闲预热队列：提前把常用键盘面构建进缓存，切换页签直接命中缓存。</summary>
     private readonly Queue<VisualScenario> _prewarmQueue = new();
     private bool _prewarmScheduled;
+    private bool _prewarmPrepared;
+    private string? _prewarmLabel;
+    private double _prewarmHeight;
 
     private sealed record VisualScenario(
         PadKeyboardFace Face,
@@ -249,9 +255,25 @@ public partial class VirtualKeyboard : UserControl
             return;
         }
 
-        _prewarmQueue.Clear();
         var label = _viewModel.LanguageToggleLabel;
         var targetH = _viewModel.ContentAreaHeight;
+        // 尺寸与标签都没变：说明这批缓存已经预热过或仍在排队，普通 Rebuild 不再重置队列重来一遍。
+        if (_prewarmPrepared && label == _prewarmLabel && targetH.Equals(_prewarmHeight))
+        {
+            // 上次提前退出（例如窗口暂时不可见）留下的队列需要重新接上调度，避免长期停在中途。
+            if (!_prewarmScheduled && _prewarmQueue.Count > 0)
+            {
+                _prewarmScheduled = true;
+                Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+            }
+
+            return;
+        }
+
+        _prewarmPrepared = true;
+        _prewarmLabel = label;
+        _prewarmHeight = targetH;
+        _prewarmQueue.Clear();
         // 当前正在显示的组合不重复预热；其余常用态按点击概率排序。
         _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, false, false, false, false, 0, 0, label, targetH));
         _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, true, false, false, false, 0, 0, label, targetH));
