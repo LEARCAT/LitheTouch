@@ -11,6 +11,9 @@ namespace HandwritingIme.App.Services;
 /// </summary>
 public static class KeyStyleService
 {
+    // 最近一次成功应用的皮肤文件名：相同皮肤重复应用没有意义，还会让全窗口
+    // DynamicResource 失效重绘（调整面板尺寸等实时预览时每次滑块刻度都触发一次）。
+    private static string? _lastAppliedFile;
 
     /// <summary>应用按键皮肤；成功返回 true。失败时保留当前皮肤（最差也有 App.xaml 里的经典实体）。</summary>
     public static bool Apply(KeyStyle style)
@@ -32,13 +35,45 @@ public static class KeyStyleService
                 KeyStyle.LotusPink => "LotusPink.xaml",
                 _ => "Classic.xaml",
             };
-            return TryApply(fileName);
+            if (fileName == _lastAppliedFile && HasAppliedDictionary(fileName))
+            {
+                return true;
+            }
+
+            if (!TryApply(fileName))
+            {
+                return false;
+            }
+
+            _lastAppliedFile = fileName;
+            return true;
         }
         catch (Exception ex)
         {
             ErrorLog.AppendException($"加载按键皮肤失败（{style}）", ex);
             return false;
         }
+    }
+
+    private static bool HasAppliedDictionary(string fileName)
+    {
+        var app = Application.Current;
+        if (app is null)
+        {
+            return false;
+        }
+
+        var suffix = $"Views/Themes/KeyStyles/{fileName}";
+        foreach (var item in app.Resources.MergedDictionaries)
+        {
+            var source = item.Source?.OriginalString;
+            if (source is not null && source.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TryApply(string fileName)
