@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HandwritingIme.App.Interop;
 using HandwritingIme.App.Services;
 using HandwritingIme.Core.Models;
@@ -40,6 +41,10 @@ public partial class FloatingBallWindow : Window
     private bool _touchDragging;
     private bool _touchMoved;
     private int _touchDragId = -1;
+    private int _touchRawId = -1;
+    private bool _touchLongPressed;
+    private DispatcherTimer? _touchLongPressTimer;
+    private readonly TouchRawTracker _touchRaw = new();
     private double _touchOriginX;
     private double _touchOriginY;
     private double _touchDragScale = 1;
@@ -94,6 +99,9 @@ public partial class FloatingBallWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // 先记录原始触点屏幕坐标（不标记 Handled），供触摸拖动使用。
+        _touchRaw.TryHandleMessage(msg, wParam, lParam);
+
         if (msg == NativeMethods.WmMouseActivate)
         {
             handled = true;
@@ -402,13 +410,23 @@ public partial class FloatingBallWindow : Window
             EndBallDrag();
         }
 
-        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        // 触摸点相对窗口的坐标会随窗口被拖动而反向偏移，必须优先用 WM_TOUCH 里的
+        // 屏幕物理坐标；拿不到原始坐标时（例如被系统手势转换的触点）才回落到 PointToScreen。
+        var rawId = _touchRaw.LatestId;
+        if (!_touchRaw.TryGetPoint(rawId, out var originX, out var originY))
+        {
+            var point = PointToScreen(e.GetTouchPoint(this).Position);
+            originX = point.X;
+            originY = point.Y;
+        }
+        _touchRawId = rawId;
         _touchDragging = true;
         _touchMoved = false;
+        _touchLongPressed = false;
         _touchDragId = e.TouchDevice.Id;
-        _touchOriginX = point.X;
-        _touchOriginY = point.Y;
-        _touchDragScale = WindowInterop.GetScaleFactorAt((int)point.X, (int)point.Y);
+        _touchOriginX = originX;
+        _touchOriginY = originY;
+        _touchDragScale = WindowInterop.GetScaleFactorAt((int)originX, (int)originY);
         if (_touchDragScale <= 0)
         {
             _touchDragScale = 1;
@@ -416,8 +434,45 @@ public partial class FloatingBallWindow : Window
         _touchLeft = Left;
         _touchTop = Top;
         BallRoot.CaptureTouch(e.TouchDevice);
+        StartTouchLongPressTimer();
         // 处理 TouchDown 可阻止 WPF 再提升为鼠标事件，避免与鼠标路径重复触发。
         e.Handled = true;
+    }
+
+    private void StartTouchLongPressTimer()
+    {
+        StopTouchLongPressTimer();
+        var timer = new DispatcherTimer(DispatcherPriority.Input)
+        {
+            Interval = TimeSpan.FromMilliseconds(550),
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!_touchDragging || _touchMoved || _touchLongPressed)
+            {
+                return;
+            }
+
+            // 原始触点已抬起（TouchUp 被系统手势吞掉）：不要误弹菜单。
+            if (_touchRawId >= 0 && _touchRaw.LatestId < 0)
+            {
+                return;
+            }
+
+            // 长按不移动：弹出右键菜单，松手不再当作单击打开手写板。
+            _touchLongPressed = true;
+            ShowBallContextMenu(useMousePoint: false);
+        };
+        _touchLongPressTimer = timer;
+        timer.Start();
+    }
+
+    private void StopTouchLongPressTimer()
+    {
+        var timer = _touchLongPressTimer;
+        _touchLongPressTimer = null;
+        timer?.Stop();
     }
 
     private void OnBallTouchMove(object sender, TouchEventArgs e)
@@ -428,23 +483,46 @@ public partial class FloatingBallWindow : Window
         }
 
         e.Handled = true;
-        if (_locked)
+        if (_locked || _touchLongPressed)
         {
             return;
         }
 
-        var point = PointToScreen(e.GetTouchPoint(this).Position);
-        var dx = (point.X - _touchOriginX) / _touchDragScale;
-        var dy = (point.Y - _touchOriginY) / _touchDragScale;
+        if (!TryGetTouchScreenPoint(e, out var currentX, out var currentY))
+        {
+            return;
+        }
+
+        var dx = (currentX - _touchOriginX) / _touchDragScale;
+        var dy = (currentY - _touchOriginY) / _touchDragScale;
         // 手指轻点会有 1~5 DIP 抖动：阈值放宽到 8，避免轻点被误判成拖动。
         if (!_touchMoved && Math.Abs(dx) + Math.Abs(dy) < 8)
         {
             return;
         }
 
-        _touchMoved = true;
+        if (!_touchMoved)
+        {
+            _touchMoved = true;
+            StopTouchLongPressTimer();
+        }
+
         Left = _touchLeft + dx;
         Top = _touchTop + dy;
+    }
+
+    private bool TryGetTouchScreenPoint(TouchEventArgs e, out double x, out double y)
+    {
+        if (_touchRaw.TryGetPoint(_touchRawId, out x, out y))
+        {
+            return true;
+        }
+
+        // 没有原始 WM_TOUCH 数据（少数驱动的触点由 WPF 自行提升）时回落原路径。
+        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        x = point.X;
+        y = point.Y;
+        return true;
     }
 
     private void OnBallTouchUp(object sender, TouchEventArgs e)
@@ -456,7 +534,20 @@ public partial class FloatingBallWindow : Window
 
         e.Handled = true;
         var wasMoved = _touchMoved;
+        var wasLongPressed = _touchLongPressed;
+        if (wasMoved && !wasLongPressed && !_locked && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
+        {
+            // 抬起那一帧的触点坐标也用于最终定位，避免最后一次移动丢帧停在半路。
+            Left = _touchLeft + ((finalX - _touchOriginX) / _touchDragScale);
+            Top = _touchTop + ((finalY - _touchOriginY) / _touchDragScale);
+        }
+
         EndTouchDrag();
+        if (wasLongPressed)
+        {
+            return;
+        }
+
         if (!wasMoved)
         {
             OpenPadRequested?.Invoke(this, EventArgs.Empty);
@@ -468,26 +559,31 @@ public partial class FloatingBallWindow : Window
 
     private void EndTouchDrag()
     {
-        if (!_touchDragging)
-        {
-            return;
-        }
-
+        StopTouchLongPressTimer();
         _touchDragging = false;
         _touchMoved = false;
+        _touchLongPressed = false;
         _touchDragId = -1;
+        _touchRawId = -1;
     }
 
     private void OnBallRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        ShowBallContextMenu(useMousePoint: true);
+    }
 
+    /// <summary>弹出悬浮球右键菜单：鼠标右键跟随指针；触摸长按锚定在悬浮球下方。</summary>
+    private void ShowBallContextMenu(bool useMousePoint)
+    {
         // 每次弹出都重建菜单：把「点击弹出」「离焦关闭」两个开关的当前值即时反映到勾选项。
         CloseMenu();
         var menu = new ContextMenu
         {
             PlacementTarget = BallRoot,
-            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+            Placement = useMousePoint
+                ? System.Windows.Controls.Primitives.PlacementMode.MousePoint
+                : System.Windows.Controls.Primitives.PlacementMode.Bottom,
             // 必须保持 StaysOpen=true：无激活窗口下 StaysOpen=false 会在菜单项 MouseDown
             // 阶段就关闭 Popup，导致 MenuItem.Click 永不触发（表现为"右键菜单点击无效"）。
             // 点菜单外由全局鼠标钩子 + IsPointInMenu 精确关闭。
