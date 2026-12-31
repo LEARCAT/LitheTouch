@@ -124,6 +124,8 @@ public partial class VirtualKeyboard : UserControl
 
             _prewarmPrepared = false;
             _prewarmScheduled = false;
+            _prewarmEpoch++;
+            _prewarmDelayTimer?.Stop();
             _prewarmQueue.Clear();
             Rebuild();
         }
@@ -186,6 +188,14 @@ public partial class VirtualKeyboard : UserControl
     private bool _prewarmPrepared;
     private string? _prewarmLabel;
     private double _prewarmHeight;
+
+    /// <summary>尺寸稳定后再预热：拖动面板或设置页宽高滑块时尺寸每帧都在变，
+    /// 若每次都立刻清队重排预热，会在拖动间隙插进整块键盘离屏构建，拖动手感发涩。</summary>
+    private DispatcherTimer? _prewarmDelayTimer;
+    private const int PrewarmDelayMs = 260;
+
+    /// <summary>预热队列代数：尺寸变化重置队列后，旧队列已排队的空闲回调直接作废。</summary>
+    private int _prewarmEpoch;
 
     private sealed record VisualScenario(
         PadKeyboardFace Face,
@@ -302,9 +312,48 @@ public partial class VirtualKeyboard : UserControl
             if (!_prewarmScheduled && _prewarmQueue.Count > 0)
             {
                 _prewarmScheduled = true;
-                Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+                var epoch = _prewarmEpoch;
+                Dispatcher.BeginInvoke(new Action(() => PrewarmOne(epoch)), DispatcherPriority.ApplicationIdle);
             }
 
+            return;
+        }
+
+        // 尺寸/标签变了：先停掉旧尺寸的预热队列，等 260ms 内不再变化再按新尺寸重建预热。
+        // 拖动缩放时每帧尺寸都在变，这段时间完全不预热，避免拖动手感被打断。
+        _prewarmPrepared = false;
+        _prewarmQueue.Clear();
+        _prewarmScheduled = false;
+        _prewarmEpoch++;
+        if (_prewarmDelayTimer is null)
+        {
+            _prewarmDelayTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(PrewarmDelayMs),
+            };
+            _prewarmDelayTimer.Tick += (_, _) =>
+            {
+                _prewarmDelayTimer!.Stop();
+                PreparePrewarm();
+            };
+        }
+
+        _prewarmDelayTimer.Stop();
+        _prewarmDelayTimer.Start();
+    }
+
+    /// <summary>尺寸稳定后真正开始预热：按当前尺寸与语言标签排入 8 个常用场景。</summary>
+    private void PreparePrewarm()
+    {
+        if (!IsLoaded || _viewModel is null)
+        {
+            return;
+        }
+
+        var label = _viewModel.LanguageToggleLabel;
+        var targetH = _viewModel.ContentAreaHeight;
+        if (_prewarmPrepared && label == _prewarmLabel && targetH.Equals(_prewarmHeight))
+        {
             return;
         }
 
@@ -328,11 +377,18 @@ public partial class VirtualKeyboard : UserControl
         }
 
         _prewarmScheduled = true;
-        Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+        var epoch = _prewarmEpoch;
+        Dispatcher.BeginInvoke(new Action(() => PrewarmOne(epoch)), DispatcherPriority.ApplicationIdle);
     }
 
-    private void PrewarmOne()
+    private void PrewarmOne(int epoch)
     {
+        if (epoch != _prewarmEpoch)
+        {
+            // 旧尺寸留下的空闲回调：队列已被新尺寸重置，直接丢弃。
+            return;
+        }
+
         _prewarmScheduled = false;
         if (!IsLoaded || !IsVisible || _viewModel is null)
         {
@@ -353,10 +409,10 @@ public partial class VirtualKeyboard : UserControl
             ErrorLog.AppendException("预热键盘缓存失败", ex);
         }
 
-        if (_prewarmQueue.Count > 0)
+        if (_prewarmQueue.Count > 0 && epoch == _prewarmEpoch)
         {
             _prewarmScheduled = true;
-            Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+            Dispatcher.BeginInvoke(new Action(() => PrewarmOne(epoch)), DispatcherPriority.ApplicationIdle);
         }
     }
 
