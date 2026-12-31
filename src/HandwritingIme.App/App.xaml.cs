@@ -754,13 +754,10 @@ public partial class App : Application
     {
         var hook = new MouseClickHook();
         hook.LeftButtonDown += OnMouseLeftButtonDown;
-        // 低级鼠标钩子先于目标窗口的 WM_LBUTTONUP 触发：必须把兜底复位排到
-        // 本轮输入消息之后，否则会把正常单击的 Drag 状态提前清掉，导致单击失效。
-        hook.LeftButtonUp += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
-        {
-            _pad?.NotifyGlobalLeftButtonUp();
-            _ball?.NotifyGlobalLeftButtonUp();
-        }), DispatcherPriority.Input);
+        // 低级鼠标钩子先于目标窗口的 WM_LBUTTONUP 触发：不能立即复位拖动状态，
+        // 否则会把正常单击 / 拖动的状态提前清掉（Win7 上即使排到 Input 优先级也会抢在
+        // 窗口消息之前，表现为悬浮球 / 手写板拖不动、单击无反应）。延迟一小段时间再兜底。
+        hook.LeftButtonUp += (_, _) => ScheduleGlobalLeftUpReset();
         hook.Moved += OnMouseMoved;
         StartInputRegionWarmup();
         if (!hook.Start())
@@ -772,6 +769,39 @@ public partial class App : Application
         }
 
         _mouseClickHook = hook;
+    }
+
+    private DispatcherTimer? _globalLeftUpResetTimer;
+
+    /// <summary>
+    /// 全局左键抬起的兜底复位：延迟 150ms 后执行，保证目标窗口先处理完自己的
+    /// WM_LBUTTONUP；若此时左键又按下（开始下一次点击 / 拖动）则跳过，避免误清状态。
+    /// </summary>
+    private void ScheduleGlobalLeftUpReset()
+    {
+        var timer = _globalLeftUpResetTimer;
+        if (timer is null)
+        {
+            timer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(150),
+            };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if ((NativeMethods.GetAsyncKeyState(0x01) & 0x8000) != 0)
+                {
+                    return;
+                }
+
+                _pad?.NotifyGlobalLeftButtonUp();
+                _ball?.NotifyGlobalLeftButtonUp();
+            };
+            _globalLeftUpResetTimer = timer;
+        }
+
+        timer.Stop();
+        timer.Start();
     }
 
     /// <summary>
