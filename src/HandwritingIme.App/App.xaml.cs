@@ -2799,6 +2799,20 @@ public partial class App : Application
     {
         var next = preview.Normalize();
 
+        // 记录变更前的外观字段：只对真正变化的项做重活。
+        // 拖动面板宽高滑块时每个刻度都会走到这里，若每次都重载主题/皮肤字典并刷新
+        // 悬浮球与托盘，整个设置窗口和手写板会随刻度反复重排重绘，滑块明显不跟手。
+        var themeChanged = _settings.Theme != next.Theme;
+        var keyStyleChanged = _settings.KeyStyle != next.KeyStyle;
+        var toneChanged = _settings.IconTone != next.IconTone;
+        var ballChanged = _settings.LockFloatingBall != next.LockFloatingBall
+            || Math.Abs(_settings.FloatingBallOpacity - next.FloatingBallOpacity) > 0.001
+            || Math.Abs(_settings.FloatingBallScale - next.FloatingBallScale) > 0.001
+            || _settings.FloatingBallShape != next.FloatingBallShape
+            || _settings.FloatingBallIcon != next.FloatingBallIcon;
+        var trayIconChanged = _settings.ShowTrayIcon != next.ShowTrayIcon
+            || _settings.FloatingBallIcon != next.FloatingBallIcon;
+
         // 原地更新字段（不替换 _settings 引用，保证 PadViewModel 的 accessor 读到新值）。
         _settings.Theme = next.Theme;
         _settings.IconTone = next.IconTone;
@@ -2817,17 +2831,36 @@ public partial class App : Application
         _settings.ShowTrayIcon = next.ShowTrayIcon;
 
         // 先确定按键皮肤，再解析「自动」主题，保证主题与键帽配色协调。
-        ApplyKeyStyle(_settings.KeyStyle);
-        ThemeService.Apply(_settings.Theme, _settings.KeyStyle);
-        AccentColorService.Apply(_settings.IconTone);
+        if (keyStyleChanged)
+        {
+            ApplyKeyStyle(_settings.KeyStyle);
+        }
+
+        if (themeChanged || keyStyleChanged)
+        {
+            ThemeService.Apply(_settings.Theme, _settings.KeyStyle);
+        }
+
+        if (toneChanged)
+        {
+            AccentColorService.Apply(_settings.IconTone);
+            _ball?.SetIconTone(_settings.IconTone);
+            _tray?.SetIconTone(_settings.IconTone);
+        }
 
         // 面板尺寸走 ResizePanel（带 clamp + 布局刷新），其余视觉字段交给轻量刷新。
         _padViewModel.ApplyVisualPreview(_settings);
-        _ball?.SetIconTone(_settings.IconTone);
-        _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale,
-            _settings.FloatingBallShape, _settings.FloatingBallIcon);
-        _tray?.SetIconTone(_settings.IconTone);
-        _tray?.SetIconStyle(_settings.FloatingBallIcon);
+        if (ballChanged)
+        {
+            _ball?.ApplyAppearance(_settings.LockFloatingBall, _settings.FloatingBallOpacity, _settings.FloatingBallScale,
+                _settings.FloatingBallShape, _settings.FloatingBallIcon);
+        }
+
+        if (trayIconChanged)
+        {
+            _tray?.SetIconStyle(_settings.FloatingBallIcon);
+            _tray?.SetTrayVisible(_settings.ShowTrayIcon);
+        }
     }
 
     private void ApplySettings(AppSettings settings)
