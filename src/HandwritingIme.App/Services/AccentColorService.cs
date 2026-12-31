@@ -32,6 +32,10 @@ public static class AccentColorService
             [IconTone.Default] = Color.FromRgb(0x00, 0x31, 0x53), // 默认：普鲁士蓝 #003153
         };
 
+    // 最近一次应用的配色：重复写入 SolidColorBrush 会触发所有引用 AccentBrush / SkinKeyPress
+    // 的控件重绘，拖动尺寸滑块等实时预览里没有必要每刻度重建一次。
+    private static IconTone? _lastTone;
+
     /// <summary>让强调色与按键按下色跟随图标主色；失败时保留主题默认色，不抛异常。</summary>
     public static void Apply(IconTone tone)
     {
@@ -43,6 +47,13 @@ public static class AccentColorService
                 return;
             }
 
+            if (_lastTone == tone
+                && app.Resources["AccentBrush"] is SolidColorBrush accent
+                && accent.Color == ToneColors.GetValueOrDefault(tone, ToneColors[IconTone.Default]))
+            {
+                return;
+            }
+
             if (!ToneColors.TryGetValue(tone, out var color))
             {
                 color = ToneColors[IconTone.Default];
@@ -50,6 +61,7 @@ public static class AccentColorService
 
             app.Resources["AccentBrush"] = new SolidColorBrush(color);
             app.Resources["SkinKeyPress"] = new SolidColorBrush(color);
+            _lastTone = tone;
         }
         catch (Exception ex)
         {
