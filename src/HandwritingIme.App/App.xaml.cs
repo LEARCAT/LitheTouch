@@ -111,6 +111,17 @@ public partial class App : Application
         {
             base.OnStartup(e);
 
+            // Win7 SP1 上 .NET 4.8 默认 TLS 可能停留在 1.0，Gitee / GitHub API 与
+            // 安装包下载均要求 TLS 1.2；必须在任何网络请求之前开启。
+            try
+            {
+                System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+            }
+            catch (Exception)
+            {
+                // 平台不支持时保留系统默认。
+            }
+
             // Win7 软件渲染下 60ms 键帽下沉动画无法稳定出帧，改用即时加深色反馈；
             // Win8+ 保留默认浅加深蒙层与原有下沉动画，外观与交互不变。
             ConfigureWin7PressFeedback();
@@ -536,30 +547,46 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        try
+        // 每一步独立兜底：某一项释放异常不能跳过后续钩子 / 托盘 / 互斥体清理，
+        // 否则残留的全局钩子或托盘图标会在进程退出瞬间触发 Win7 系统崩溃提示。
+        static void Safe(string name, Action action)
         {
-            _commitService?.StopTracking();
-            _warmupQueue.CompleteAdding();
-            _focusWatcher?.Stop();
-            _ballIdleTimer?.Stop();
-            _speechController?.Dispose();
-            _keyboardHook?.Dispose();
-            _mouseClickHook?.Dispose();
-            _hotkey?.Dispose();
-            _modeHotkey?.Dispose();
-            _ball?.Close();
-            _tray?.Dispose();
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.AppendException($"退出清理失败（{name}）", ex);
+            }
+        }
+
+        Safe("停止上屏跟踪", () => _commitService?.StopTracking());
+        Safe("停止预热队列", () => _warmupQueue.CompleteAdding());
+        Safe("停止焦点监听", () => _focusWatcher?.Stop());
+        Safe("停止悬浮球计时器", () => _ballIdleTimer?.Stop());
+        Safe("释放语音", () => _speechController?.Dispose());
+        Safe("卸载键盘钩", () => _keyboardHook?.Dispose());
+        Safe("卸载鼠标钩", () => _mouseClickHook?.Dispose());
+        Safe("释放热键", () => _hotkey?.Dispose());
+        Safe("释放模式热键", () => _modeHotkey?.Dispose());
+        Safe("关闭悬浮球菜单", () => _ball?.CloseMenu());
+        Safe("关闭悬浮球", () => _ball?.Close());
+        Safe("释放托盘", () => _tray?.Dispose());
+        Safe("释放单实例锁", () =>
+        {
             _singleInstanceMutex?.ReleaseMutex();
             _singleInstanceMutex?.Dispose();
+        });
+
+        try
+        {
+            _padViewModel?.FlushDictionaries();
+            Services.ErrorLog.Flush();
         }
         catch (Exception)
         {
             // 退出路径上的异常不影响进程结束。
-        }
-        finally
-        {
-            _padViewModel?.FlushDictionaries();
-            Services.ErrorLog.Flush();
         }
 
         base.OnExit(e);
@@ -727,6 +754,13 @@ public partial class App : Application
     {
         var hook = new MouseClickHook();
         hook.LeftButtonDown += OnMouseLeftButtonDown;
+        // 低级鼠标钩子先于目标窗口的 WM_LBUTTONUP 触发：必须把兜底复位排到
+        // 本轮输入消息之后，否则会把正常单击的 Drag 状态提前清掉，导致单击失效。
+        hook.LeftButtonUp += (_, _) => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            _pad?.NotifyGlobalLeftButtonUp();
+            _ball?.NotifyGlobalLeftButtonUp();
+        }), DispatcherPriority.Input);
         hook.Moved += OnMouseMoved;
         StartInputRegionWarmup();
         if (!hook.Start())
@@ -2826,10 +2860,16 @@ public partial class App : Application
         }
     }
 
-    /// <summary>启动时只静默检查一次；发现新版写入托盘 tooltip，不自动下载安装。</summary>
+    private bool _forcedUpdateRunning;
+
+    /// <summary>
+    /// 启动时静默检查一次：普通新版只写托盘 tooltip；
+    /// 若任一高于当前版本的 Release 标记为强制更新，则自动下载、校验并拉起更新助手，
+    /// 无需用户手动点「软件更新」。
+    /// </summary>
     private async Task CheckUpdateOnStartupAsync()
     {
-        if (_updateService is null)
+        if (_updateService is null || _forcedUpdateRunning || _exiting)
         {
             return;
         }
@@ -2837,14 +2877,54 @@ public partial class App : Application
         try
         {
             var result = await _updateService.CheckAsync(AppVersion.Current).ConfigureAwait(true);
-            if (result.Status == UpdateCheckStatus.NewVersion)
+            if (result.Status != UpdateCheckStatus.NewVersion || result.Release is null)
+            {
+                return;
+            }
+
+            if (!result.IsForced)
             {
                 _tray?.ShowStatus(result.Message);
+                return;
             }
+
+            _forcedUpdateRunning = true;
+            var release = result.Release;
+            _tray?.ShowStatus($"强制更新：正在下载 v{release.Version}…");
+            _tray?.SetUpdateMenuText("软件更新：强制更新中…");
+
+            var progress = new Progress<int>(percent =>
+            {
+                _tray?.SetUpdateMenuText($"软件更新：强制更新 {percent}%");
+                _tray?.ShowStatus($"强制更新：正在下载 v{release.Version} {percent}%");
+            });
+
+            var downloaded = await _updateService.DownloadReleaseAsync(release, progress)
+                .ConfigureAwait(true);
+
+            if (downloaded.InstallerPath is null || !File.Exists(downloaded.InstallerPath))
+            {
+                _tray?.SetUpdateMenuText("软件更新(_U)");
+                _tray?.ShowStatus(downloaded.Message);
+                ErrorLog.AppendLine($"强制更新未完成：{downloaded.Message}");
+                return;
+            }
+
+            var helper = UpdateService.StartInstallerHelper(downloaded.InstallerPath);
+            if (helper is null)
+            {
+                _tray?.SetUpdateMenuText("软件更新(_U)");
+                _tray?.ShowStatus("强制更新已下载，但无法启动安装助手，请手动运行安装包");
+                return;
+            }
+
+            _tray?.ShowStatus($"强制更新：已下载 v{release.Version}，即将自动安装并重启");
+            ExitApplication();
         }
         catch (Exception ex)
         {
-            ErrorLog.AppendException("启动时检查更新失败", ex);
+            _tray?.SetUpdateMenuText("软件更新(_U)");
+            ErrorLog.AppendException("启动时检查 / 执行强制更新失败", ex);
         }
     }
 
@@ -2956,7 +3036,35 @@ public partial class App : Application
         }
     }
 
+    private bool _exiting;
+
     private void ExitApplication()
+    {
+        if (_exiting)
+        {
+            return;
+        }
+
+        _exiting = true;
+        // 先关掉悬浮球 / 托盘的右键菜单，但不在这里销毁 TaskbarIcon：
+        // 退出往往是在菜单项 Click 或托盘 Shell_NotifyIcon 回调中触发的，
+        // 若在同一个 Win32 消息里 Dispose 托盘窗口并 Shutdown，Win7 上偶发
+        // Explorer 回调重入已释放对象 →「已停止工作，关闭程序」。
+        // 推迟到后台 Dispatcher 消息，等当前菜单 / 托盘回调完全出栈后再拆。
+        try
+        {
+            _ball?.CloseMenu();
+            _tray?.CloseMenu();
+        }
+        catch (Exception ex)
+        {
+            CrashHandler.Report("关闭右键菜单失败", ex, showWindow: false);
+        }
+
+        Dispatcher.BeginInvoke(new Action(ExitCore), DispatcherPriority.Background);
+    }
+
+    private void ExitCore()
     {
         if (_pad is not null)
         {
@@ -2971,6 +3079,14 @@ public partial class App : Application
             }
         }
 
-        Shutdown();
+        try
+        {
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            CrashHandler.Report("退出应用失败", ex, showWindow: false);
+            Environment.Exit(0);
+        }
     }
 }
