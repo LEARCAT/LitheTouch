@@ -60,8 +60,11 @@ public partial class PadViewModel : ObservableObject
     /// <summary>中文联想：当前候选池是联想结果时，记录已上屏的首字（点选时只补后续部分）。</summary>
     private char? _associationChar;
 
-    /// <summary>进入数字 / 符号二级面板前的键盘面，用于「返回」精确还原（26/9 键、笔画不串面）。</summary>
-    private PadKeyboardFace _faceBeforeSecondary = PadKeyboardFace.Letters;
+    /// <summary>
+    /// 数字 / 符号二级面板的返回栈：每进入一个二级面压入来源面，返回时逐级还原。
+    /// 例如 笔画 → 数字 → 符号，返回先回数字，再回笔画；手写进入时压入 None 表示退出回手写。
+    /// </summary>
+    private readonly Stack<PadKeyboardFace> _secondaryReturnStack = new();
 
     /// <summary>
     /// 从手写面板的 123 / 符号键进入二级键盘时，内部会先切到拼音模式。
@@ -893,7 +896,9 @@ public partial class PadViewModel : ObservableObject
     }
 
     /// <summary>切换键盘的二级面板（数字 / 符号 / 26 键 / 9 键 / 五笔画）。</summary>
-    public void SetKeyboardFace(PadKeyboardFace face)
+    public void SetKeyboardFace(PadKeyboardFace face) => SetKeyboardFaceCore(face, rememberReturn: true);
+
+    private void SetKeyboardFaceCore(PadKeyboardFace face, bool rememberReturn)
     {
         var normalized = PadLayoutPlanner.NormalizeFace(InputMode, face);
 
@@ -908,11 +913,14 @@ public partial class PadViewModel : ObservableObject
             return;
         }
 
-        // 进入数字 / 符号二级面板前记住主面；返回时精确还原，不串到别的输入法。
-        if (normalized is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols
-            && KeyboardFace is not (PadKeyboardFace.Numbers or PadKeyboardFace.Symbols))
+        // 进入数字 / 符号二级面时记录来源面作为「返回」目标。
+        // 从手写进入时（内部先把模式切到拼音）栈底记 None，返回时退出键盘回手写。
+        if (rememberReturn && normalized is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols)
         {
-            _faceBeforeSecondary = KeyboardFace;
+            var returnFace = _secondaryFromHandwriting && _secondaryReturnStack.Count == 0
+                ? PadKeyboardFace.None
+                : KeyboardFace;
+            _secondaryReturnStack.Push(returnFace);
         }
 
         KeyboardFace = normalized;
@@ -981,14 +989,20 @@ public partial class PadViewModel : ObservableObject
         }
     }
 
-    /// <summary>数字 / 符号面板的「返回」：回到进入前的键盘面（26/9 键、笔画、英文各自还原）。</summary>
+    /// <summary>
+    /// 数字 / 符号面板的「返回」：按进入顺序逐级回到上一层键盘面
+    /// （例如 笔画 → 数字 → 符号，返回先回数字，再回笔画；手写进入则退出回手写）。
+    /// </summary>
     public void ReturnFromSecondaryFace()
     {
-        // 手写面板 -> 123 / 符号 -> 二级键盘：返回时回到手写面板，不落到拼音字母面。
-        if (_secondaryFromHandwriting)
+        var target = _secondaryReturnStack.Count > 0
+            ? _secondaryReturnStack.Pop()
+            : (_secondaryFromHandwriting ? PadKeyboardFace.None : FaceForMode(InputMode));
+
+        if (target == PadKeyboardFace.None)
         {
             _secondaryFromHandwriting = false;
-            _faceBeforeSecondary = PadKeyboardFace.None;
+            _secondaryReturnStack.Clear();
             if (InputMode != InputMode.Handwriting)
             {
                 SetInputMode(InputMode.Handwriting);
@@ -1004,14 +1018,7 @@ public partial class PadViewModel : ObservableObject
             return;
         }
 
-        var target = _faceBeforeSecondary;
-        if (target is PadKeyboardFace.Numbers or PadKeyboardFace.Symbols or PadKeyboardFace.None)
-        {
-            target = FaceForMode(InputMode);
-        }
-
-        _faceBeforeSecondary = FaceForMode(InputMode);
-        SetKeyboardFace(target);
+        SetKeyboardFaceCore(target, rememberReturn: false);
     }
 
     /// <summary>
@@ -1081,7 +1088,8 @@ public partial class PadViewModel : ObservableObject
 
         // 保存设置时不切模式，只按当前模式恢复布局（用户运行中切换的模式保持状态）。
         KeyboardFace = defaultNumbers ? PadKeyboardFace.Numbers : FaceForMode(InputMode);
-        _faceBeforeSecondary = FaceForMode(InputMode);
+        _secondaryReturnStack.Clear();
+        _secondaryFromHandwriting = false;
         IsKeyboardVisible = defaultNumbers || ExpandedForMode(InputMode, settings);
         OnLayoutChanged();
     }
@@ -1139,6 +1147,7 @@ public partial class PadViewModel : ObservableObject
         // 若用户在词库就绪前输入编码，由 RefreshPinyinCandidates / RefreshStrokeCandidates
         // 给出「加载中，请稍等」提示。
         _secondaryFromHandwriting = false;
+        _secondaryReturnStack.Clear();
 
         ClearCodeInternal();
 
@@ -1149,7 +1158,6 @@ public partial class PadViewModel : ObservableObject
         }
 
         InputMode = mode;
-        _faceBeforeSecondary = FaceForMode(mode);
         if (mode == InputMode.EnglishSymbol)
         {
             _englishCase.ResetSession();
@@ -2938,8 +2946,9 @@ public partial class PadViewModel : ObservableObject
             mode = InputModeTransitionPolicy.ResolveFirstModeTabTarget(InputMode, IsFirstModeTabActive);
         }
 
-        // 显式点顶栏页签后，「返回」不再视为从手写面板进入二级键盘。
+        // 显式点顶栏页签后，返回历史清空；「返回」不再视为从手写面板进入二级键盘。
         _secondaryFromHandwriting = false;
+        _secondaryReturnStack.Clear();
 
         // 顶栏页签切换：即使 InputMode 没变，也要把键盘面恢复成该模式的主面。
         // 典型场景：在笔画模式点「数字」进入数字面（InputMode 仍是 Stroke），
@@ -2953,8 +2962,6 @@ public partial class PadViewModel : ObservableObject
         {
             KeyboardFace = expectedFace;
         }
-
-        _faceBeforeSecondary = expectedFace;
 
         if (mode != InputMode.Handwriting)
         {
