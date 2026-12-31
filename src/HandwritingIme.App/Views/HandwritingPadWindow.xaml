@@ -20,6 +20,7 @@
         PreviewMouseDown="OnWindowPreviewMouseDown"
         PreviewMouseUp="OnWindowPreviewMouseUp"
         PreviewTouchDown="OnWindowTouchDown"
+        PreviewTouchMove="OnWindowTouchMove"
         PreviewTouchUp="OnWindowTouchUp"
         Stylus.IsPressAndHoldEnabled="False"
         UseLayoutRounding="True"
@@ -610,7 +611,8 @@
             BorderBrush="{DynamicResource PanelBorder}"
             BorderThickness="1"
             CornerRadius="12"
-            MouseLeftButtonDown="OnPanelMouseDown">
+            MouseLeftButtonDown="OnPanelMouseDown"
+            TouchDown="OnPanelTouchDown">
 
         <Grid>
         <Border CornerRadius="11"
@@ -631,7 +633,8 @@
                 <!-- 顶栏：⚙ 拼音 手写 笔画 数字 ✕（手写 / 键盘模式都显示，与多文一致） -->
                 <Grid Grid.Row="0"
                       Visibility="{Binding ShowsModeBar, Converter={StaticResource BoolToVisibility}}"
-                      MouseLeftButtonDown="OnDragHandleMouseDown">
+                      MouseLeftButtonDown="OnDragHandleMouseDown"
+                      TouchDown="OnDragHandleTouchDown">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
