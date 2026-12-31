@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -362,6 +362,20 @@ public partial class App : Application
         {
             ErrorLog.AppendLine($"[预热] 手写板 HWND 预创建失败（降级为首次显示时创建）：{ex.Message}");
         }
+
+        // 可视树离屏预热：首次 Show 的布局 / 分层窗口首次合成约 130~170ms，空闲时先做掉，
+        // 用户点悬浮球/热键弹板时只 ShowWindow，避免"点了要等一下才出来"。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_pad is null || _padVisible || _pad.IsVisible)
+            {
+                return;
+            }
+
+            var prewarm = Stopwatch.StartNew();
+            _pad.PrewarmVisual();
+            ErrorLog.AppendLine($"[预热] 手写板可视树离屏预热完成，耗时 {prewarm.ElapsedMilliseconds}ms");
+        }), DispatcherPriority.ApplicationIdle);
     }
 
     private void CreateKeyboardHook()
