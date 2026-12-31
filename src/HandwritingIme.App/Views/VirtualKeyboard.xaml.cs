@@ -41,7 +41,11 @@ public partial class VirtualKeyboard : UserControl
     public VirtualKeyboard()
     {
         InitializeComponent();
-        Loaded += (_, _) => Rebuild();
+        Loaded += (_, _) =>
+        {
+            Rebuild();
+            SchedulePrewarm();
+        };
         SizeChanged += (_, e) =>
         {
             // 宽度或高度变化都要重建：面板拉伸时键宽随宽度、键高随高度自适应。
@@ -49,6 +53,7 @@ public partial class VirtualKeyboard : UserControl
                 || Math.Abs(e.NewSize.Height - e.PreviousSize.Height) > 1)
             {
                 Rebuild();
+                SchedulePrewarm();
             }
         };
     }
@@ -129,6 +134,21 @@ public partial class VirtualKeyboard : UserControl
 
     /// <summary>同一 UI 帧内已有重建排队时不再重复入队。</summary>
     private bool _rebuildPending;
+
+    /// <summary>空闲预热队列：提前把常用键盘面构建进缓存，切换页签直接命中缓存。</summary>
+    private readonly Queue<VisualScenario> _prewarmQueue = new();
+    private bool _prewarmScheduled;
+
+    private sealed record VisualScenario(
+        PadKeyboardFace Face,
+        bool IsEnglish,
+        bool IsEnglishWordMode,
+        bool IsEnglishUpper,
+        bool Shift,
+        int SymbolCategory,
+        int SymbolSubPage,
+        string? LanguageToggleLabel,
+        double TargetHeight);
 
     /// <summary>
     /// 已构建的键帽网格缓存：模式来回切换 / 尺寸变化引发重复 Rebuild 时直接复用，
@@ -217,10 +237,81 @@ public partial class VirtualKeyboard : UserControl
         }
     }
 
-    private void BuildRows()
+    /// <summary>
+    /// 空闲时逐个预热常用键盘面进缓存：切换页签时直接复用已建好的 60+ 按钮网格，
+    /// 把「首次切到某模式要现搭一整块键盘」的耗时从点击路径移走。
+    /// 每次只建一个面，避免启动 / 拉伸时产生单帧长任务。
+    /// </summary>
+    private void SchedulePrewarm()
     {
-        var page = CurrentPage();
+        if (!IsLoaded || _viewModel is null)
+        {
+            return;
+        }
+
+        _prewarmQueue.Clear();
+        var label = _viewModel.LanguageToggleLabel;
+        var targetH = _viewModel.ContentAreaHeight;
+        // 当前正在显示的组合不重复预热；其余常用态按点击概率排序。
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, false, false, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, true, false, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, true, false, true, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Letters, true, true, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Numbers, false, false, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Symbols, false, false, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.NineKey, false, false, false, false, 0, 0, label, targetH));
+        _prewarmQueue.Enqueue(new VisualScenario(PadKeyboardFace.Strokes, false, false, false, false, 0, 0, label, targetH));
+
+        if (_prewarmScheduled)
+        {
+            return;
+        }
+
+        _prewarmScheduled = true;
+        Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+    }
+
+    private void PrewarmOne()
+    {
+        _prewarmScheduled = false;
+        if (!IsLoaded || !IsVisible || _viewModel is null || SuspendRebuild)
+        {
+            return;
+        }
+
+        if (_prewarmQueue.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            BuildRows(_prewarmQueue.Dequeue(), previewOnly: true);
+        }
+        catch (Exception ex)
+        {
+            ErrorLog.AppendException("预热键盘缓存失败", ex);
+        }
+
+        if (_prewarmQueue.Count > 0)
+        {
+            _prewarmScheduled = true;
+            Dispatcher.BeginInvoke(new Action(PrewarmOne), DispatcherPriority.ApplicationIdle);
+        }
+    }
+
+    private void BuildRows(VisualScenario? scenario = null, bool previewOnly = false)
+    {
+        var face = scenario?.Face ?? _viewModel?.KeyboardFace ?? PadKeyboardFace.Letters;
+        var page = PageForFace(face, scenario);
         var keySize = _viewModel?.KeyboardKeySize ?? KeyboardKeySize.Medium;
+        var targetHeight = scenario?.TargetHeight ?? _viewModel?.KeyboardTargetHeight ?? 0;
+        var isEnglish = scenario?.IsEnglish ?? _viewModel?.IsEnglishMode == true;
+        var isEnglishWordMode = scenario?.IsEnglishWordMode ?? _viewModel?.IsEnglishWordMode == true;
+        var isEnglishUpper = scenario?.IsEnglishUpper ?? _viewModel?.IsEnglishUpper == true;
+        var shift = scenario?.Shift ?? _shift;
+        var symbolCategory = scenario?.SymbolCategory ?? _symbolCategory;
+        var symbolSubPage = scenario?.SymbolSubPage ?? _symbolSubPage;
 
         // 唯一几何来源：键宽 / 间距 / 边距按当前面板宽度现算，键高由面板高度反推，
         // 和 PadLayoutPlanner 计算窗口高度时用的是同一个函数（含同一目标高度）。
@@ -233,7 +324,7 @@ public partial class VirtualKeyboard : UserControl
             page,
             panelWidth,
             keySize,
-            _viewModel?.KeyboardTargetHeight ?? 0);
+            targetHeight);
 
         var keyHeight = metrics.KeySize;
         var gap = metrics.Gap;
@@ -268,7 +359,7 @@ public partial class VirtualKeyboard : UserControl
             // 纵向同样填满：用目标高度反推键高，把省下的外边距全部让给按键。
             // 符号页固定 4 行符号 + 1 行功能键 = 5 行，与字母页同高；
             // 小面板下允许压到 26 放全 5 行，其它面守 40 触屏下限。
-            var targetH = _viewModel?.KeyboardTargetHeight ?? 0;
+            var targetH = targetHeight;
             if (targetH > 0)
             {
                 var borderV = Chrome.BorderThickness.Top + Chrome.BorderThickness.Bottom;
@@ -283,9 +374,12 @@ public partial class VirtualKeyboard : UserControl
             }
         }
 
-        Chrome.Padding = new Thickness(padLeft, padTop, padRight, padBottom);
-        // 行宽严格等于可用宽度：不再有“内容比面板宽”的情况，因此不需要滚动兜底。
-        RowsHost.Width = contentWidth;
+        if (!previewOnly)
+        {
+            Chrome.Padding = new Thickness(padLeft, padTop, padRight, padBottom);
+            // 行宽严格等于可用宽度：不再有“内容比面板宽”的情况，因此不需要滚动兜底。
+            RowsHost.Width = contentWidth;
+        }
 
         // 整块键盘共用同一键高：字号 / 内边距 / 图标尺寸 / 按键样式只依赖键高，
         // 每帧只算一次、由所有按键共享，避免 60+ 颗键重复计算与反复 FindResource。
@@ -296,15 +390,15 @@ public partial class VirtualKeyboard : UserControl
 
         var cacheKey = new KeyboardVisualKey(
             page.Layout,
-            _viewModel?.KeyboardFace ?? PadKeyboardFace.Letters,
+            face,
             _viewModel?.PinyinKeyboardLayout ?? PinyinKeyboardLayoutMode.Qwerty26,
-            _viewModel?.IsEnglishMode == true,
-            _viewModel?.IsEnglishWordMode == true,
-            _viewModel?.IsEnglishUpper == true,
-            _viewModel?.LanguageToggleLabel,
-            _symbolCategory,
-            _symbolSubPage,
-            _shift,
+            isEnglish,
+            isEnglishWordMode,
+            isEnglishUpper,
+            scenario?.LanguageToggleLabel ?? _viewModel?.LanguageToggleLabel,
+            symbolCategory,
+            symbolSubPage,
+            shift,
             keySize,
             panelWidth,
             keyHeight,
@@ -321,8 +415,8 @@ public partial class VirtualKeyboard : UserControl
 
         if (!_gridCache.TryGetValue(cacheKey, out var grid))
         {
-            // 缓存上限：频繁拉伸面板会产生大量几何键，超限即清空，避免长期占用内存。
-            if (_gridCache.Count > 24)
+            // 缓存上限：覆盖预热的多套常见模式 + 若干拉伸尺寸，超限即清空，避免长期占用内存。
+            if (_gridCache.Count > 48)
             {
                 _gridCache.Clear();
             }
@@ -331,6 +425,11 @@ public partial class VirtualKeyboard : UserControl
             // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
             grid = BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec);
             _gridCache[cacheKey] = grid;
+        }
+
+        if (previewOnly)
+        {
+            return;
         }
 
         // 命中缓存且同一网格已在可视树上时，不做 Clear + Add：
@@ -454,9 +553,18 @@ public partial class VirtualKeyboard : UserControl
         return cells;
     }
 
-    private VirtualKeyboardPage CurrentPage()
+    private VirtualKeyboardPage CurrentPage() => PageForFace(
+        _viewModel?.KeyboardFace ?? PadKeyboardFace.Letters, null);
+
+    private VirtualKeyboardPage PageForFace(PadKeyboardFace face, VisualScenario? scenario)
     {
-        var face = _viewModel?.KeyboardFace ?? PadKeyboardFace.Letters;
+        var symbolCategory = scenario?.SymbolCategory ?? _symbolCategory;
+        var symbolSubPage = scenario?.SymbolSubPage ?? _symbolSubPage;
+        var isEnglish = scenario?.IsEnglish ?? _viewModel?.IsEnglishMode == true;
+        var isEnglishWordMode = scenario?.IsEnglishWordMode ?? _viewModel?.IsEnglishWordMode == true;
+        var isEnglishUpper = scenario?.IsEnglishUpper ?? _viewModel?.IsEnglishUpper == true;
+        var shift = scenario?.Shift ?? _shift;
+
         // 数字 / 符号面板统一显示「返回」；目标面由 ViewModel 记住进入前的状态并还原。
         switch (face)
         {
@@ -464,8 +572,8 @@ public partial class VirtualKeyboard : UserControl
                 return VirtualKeyboardLayouts.BuildNumbers("返回");
             case PadKeyboardFace.Symbols:
                 return VirtualKeyboardLayouts.BuildSymbols(
-                    _symbolCategory, _symbolSubPage, "返回",
-                    english: _viewModel?.IsEnglishMode == true);
+                    symbolCategory, symbolSubPage, "返回",
+                    english: isEnglish);
             case PadKeyboardFace.NineKey:
                 return VirtualKeyboardLayouts.BuildNineKey();
             case PadKeyboardFace.Strokes:
@@ -473,11 +581,10 @@ public partial class VirtualKeyboard : UserControl
             default:
                 // 英文面用同一个 QWERTY 布局，但功能键改为「字母 / 单词」切换；
                 // 拼音面保持「分词」，各键皮肤都走同一套布局与高亮样式。
-                var isEnglish = _viewModel?.IsEnglishMode == true;
                 return VirtualKeyboardLayouts.BuildLetters(
-                    _shift,
-                    isEnglish ? _viewModel?.IsEnglishWordMode == true : null,
-                    isEnglish && _viewModel?.IsEnglishUpper == true);
+                    shift,
+                    isEnglish ? isEnglishWordMode : null,
+                    isEnglish && isEnglishUpper);
         }
     }
 
