@@ -109,6 +109,15 @@ SHA-256 与生成数量，便于复现。
 - 符号目录由 `tools/generate-symbol-catalog.py` 从 https://www.lddgo.net/common/symbol 抓取生成，
   已排除「埃及象形文字」分类；原始字符本身不构成软件依赖。
 
+## 3.3 表情符号字体
+
+- 符号面板「表情符号」「交通工具」等分类使用的 emoji 字形来自 **Noto Emoji**
+  （Google，SIL Open Font License 1.1），随程序打包为 WPF 资源字体
+  `src/HandwritingIme.App/Assets/Fonts/NotoEmoji-Regular.ttf`，不改动字形；
+  Win7 系统字体缺少这些码位时由它渲染，避免键帽显示成方块。
+- 许可证原文随源码保存在 `src/HandwritingIme.App/Assets/Fonts/OFL.txt`，
+  并作为资源打包进程序；再分发时请一并保留。
+
 ## 4. 合规提示
 
 - 再分发本工程时，请同时保留 `Data/licenses/` 下的上游许可证原文和本文件。
