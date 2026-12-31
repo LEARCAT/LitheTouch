@@ -797,13 +797,11 @@ public partial class VirtualKeyboard : UserControl
         {
             // 退格 / 回车用线框图标，图标颜色跟随键帽前景色；「组词」等 Enter 显示文字。
             button.Content = CreateKeyIcon(key.Action, spec.IconSize);
-            button.ToolTip = key.Label;
         }
         else if (key.Action is KeyboardKeyAction.PagePrevious or KeyboardKeyAction.PageNext)
         {
             // 符号滚动用开源箭头图标，比 ◀ ▶ 字符在不同字体下的大小和基线更稳定。
             button.Content = CreateKeyIcon(key.Action, spec.IconSize);
-            button.ToolTip = key.Action == KeyboardKeyAction.PagePrevious ? "上移三行" : "下移三行";
         }
         else if (key.Action == KeyboardKeyAction.Space)
         {
@@ -815,7 +813,6 @@ public partial class VirtualKeyboard : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = textFontSize,
             };
-            button.ToolTip = "空格";
         }
         else
         {
