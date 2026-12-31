@@ -643,8 +643,7 @@
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,8,0,0">
                         <Button Style="{StaticResource IconButtonStyle}"
-                                Command="{Binding OpenSettingsCommand}"
-                                ToolTip="设置…（也可在面板上右键）">
+                                Command="{Binding OpenSettingsCommand}">
                             <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Settings}" Width="20" Height="20" />
                         </Button>
                     </StackPanel>
@@ -658,8 +657,7 @@
                                      Style="{StaticResource ModeTabStyle}"
                                      IsChecked="{Binding IsFirstModeTabActive, Mode=OneWay}"
                                      Command="{Binding SelectModeCommand}"
-                                     CommandParameter="{x:Static models:InputMode.Pinyin}"
-                                     ToolTip="全拼 / 简拼 / 前缀输入；英文态点此切回拼音">
+                                     CommandParameter="{x:Static models:InputMode.Pinyin}">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Path Style="{StaticResource LucideIcon}"
@@ -675,8 +673,7 @@
                                      Style="{StaticResource ModeTabStyle}"
                                      IsChecked="{Binding IsHandwritingMode, Mode=OneWay}"
                                      Command="{Binding SelectModeCommand}"
-                                     CommandParameter="{x:Static models:InputMode.Handwriting}"
-                                     ToolTip="手写识别">
+                                     CommandParameter="{x:Static models:InputMode.Handwriting}">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Path Style="{StaticResource LucideIcon}"
@@ -692,8 +689,7 @@
                                      Style="{StaticResource ModeTabStyle}"
                                      IsChecked="{Binding IsStrokeMode, Mode=OneWay}"
                                      Command="{Binding SelectModeCommand}"
-                                     CommandParameter="{x:Static models:InputMode.Stroke}"
-                                     ToolTip="五笔画输入">
+                                     CommandParameter="{x:Static models:InputMode.Stroke}">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Path Style="{StaticResource LucideIcon}"
@@ -708,8 +704,7 @@
                         <RadioButton GroupName="InputModeGroup"
                                      Style="{StaticResource ModeTabStyle}"
                                      IsChecked="{Binding IsNumbersTabActive, Mode=OneWay}"
-                                     Command="{Binding SelectNumbersCommand}"
-                                     ToolTip="数字 / 符号键盘">
+                                     Command="{Binding SelectNumbersCommand}">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Grid Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Path Style="{StaticResource LucideIcon}"
@@ -728,8 +723,7 @@
                                 BorderThickness="0"
                                 Focusable="False"
                                 IsTabStop="False"
-                                Command="{Binding OpenCalculatorCommand}"
-                                ToolTip="打开系统计算器">
+                                Command="{Binding OpenCalculatorCommand}">
                             <Button.Style>
                                 <Style TargetType="Button">
                                     <Setter Property="Margin" Value="4,0" />
@@ -779,8 +773,7 @@
                                 VerticalAlignment="Top"
                                 Margin="0,8,0,0">
                         <Button Style="{StaticResource IconButtonStyle}"
-                                Command="{Binding HideCommand}"
-                                ToolTip="隐藏手写板（Esc）">
+                                Command="{Binding HideCommand}">
                         <!-- 关闭比左侧齿轮略小一档：齿轮 20×20 实心圆视觉饱满，
                              X 为撑到四角的对角线，同样尺寸会显得更大，故用 17×17，
                              借按钮 ContentPresenter 居中保持与齿轮同一水平线。 -->
@@ -816,8 +809,7 @@
                             <Button x:Name="SymbolCategoryLeftArrow"
                                     Grid.Column="0"
                                     Style="{StaticResource CategoryArrowButtonStyle}"
-                                    Click="OnSymbolCategoryPrev"
-                                    ToolTip="上一组分类">
+                                    Click="OnSymbolCategoryPrev">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronLeft}" Width="17" Height="17" />
                             </Button>
 
@@ -853,8 +845,7 @@
                             <Button x:Name="SymbolCategoryRightArrow"
                                     Grid.Column="2"
                                     Style="{StaticResource CategoryArrowButtonStyle}"
-                                    Click="OnSymbolCategoryNext"
-                                    ToolTip="下一组分类">
+                                    Click="OnSymbolCategoryNext">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronRight}" Width="17" Height="17" />
                             </Button>
                         </Grid>
@@ -872,8 +863,7 @@
                                 Style="{StaticResource PageButtonStyle}"
                                 Command="{Binding PreviousPageCommand}"
                                 IsEnabled="{Binding CanPreviousPage}"
-                                Visibility="{Binding CanPreviousPage, Converter={StaticResource BoolToVisibility}}"
-                                ToolTip="上一页（逗号 / ←）">
+                                Visibility="{Binding CanPreviousPage, Converter={StaticResource BoolToVisibility}}">
                             <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronLeft}" Width="18" Height="18" />
                         </Button>
 
@@ -886,8 +876,7 @@
                                        Foreground="{DynamicResource SubtleForeground}"
                                        FontSize="16"
                                        FontWeight="Normal"
-                                       VerticalAlignment="Center"
-                                       ToolTip="{Binding CodeLineText}" />
+                                       VerticalAlignment="Center" />
                         </Border>
 
                         <Grid Grid.Column="2" ClipToBounds="True">
@@ -904,8 +893,7 @@
                                     <DataTemplate>
                                         <Button Style="{StaticResource CandidateCellStyle}"
                                                 Command="{Binding DataContext.CommitCandidateCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                CommandParameter="{Binding}"
-                                                ToolTip="{Binding Score, StringFormat='候选 {0} · 得分 {1:0.00}'}">
+                                                CommandParameter="{Binding}">
                                             <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="1">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock FontSize="16"
@@ -936,8 +924,7 @@
                         <StackPanel Grid.Column="3" Orientation="Horizontal"
                                     HorizontalAlignment="Right" VerticalAlignment="Center">
                             <Button Style="{StaticResource PageButtonStyle}"
-                                    Command="{Binding ClearCodeCommand}"
-                                    ToolTip="清空笔迹 / 收起候选">
+                                    Command="{Binding ClearCodeCommand}">
                                 <!-- 按 Lucide 原生 24×24 网格 Fill 渲染（而非 Uniform 自适应 bounds），
                                      几何笔画 6..18 落在网格正中，符号在按钮里真正居中、不偏下。 -->
                                 <Viewbox Width="22" Height="22" Stretch="Uniform"
@@ -947,8 +934,7 @@
                                 </Viewbox>
                             </Button>
                             <Button Style="{StaticResource PageButtonStyle}"
-                                    Command="{Binding ToggleCandidatePanelCommand}"
-                                    ToolTip="展开候选词面板">
+                                    Command="{Binding ToggleCandidatePanelCommand}">
                                 <Viewbox Width="22" Height="22" Stretch="Uniform"
                                          HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronDownCentered}"
@@ -1000,8 +986,7 @@
                                           Command="{Binding ToggleModeCommand}"
                                           HorizontalAlignment="Left"
                                           VerticalAlignment="Bottom"
-                                          Margin="10"
-                                          ToolTip="切换单字 / 连续书写">
+                                          Margin="10">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Pencil}" Width="13" Height="13" Margin="0,0,4,0" />
                                     <TextBlock Text="{Binding WritingModeChipLabel}" />
@@ -1032,19 +1017,19 @@
                             </Grid.RowDefinitions>
 
                             <Button Content="符号" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding ShowSymbolsCommand}" ToolTip="打开标点 / 符号面板" />
+                                    Command="{Binding ShowSymbolsCommand}" />
 
                             <Button Grid.Row="1" Content="，" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding CommitSymbolCommand}" CommandParameter="，" ToolTip="上屏全角逗号" />
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter="，" />
 
                             <Button Grid.Row="2" Content="。" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding CommitSymbolCommand}" CommandParameter="。" ToolTip="上屏全角句号" />
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter="。" />
 
                             <Button Grid.Row="3" Content=".!12" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding SelectNumbersCommand}" ToolTip="数字 / 符号键盘" />
+                                    Command="{Binding SelectNumbersCommand}" />
 
                             <Button Grid.Row="4" Content="中文·英" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding ToggleLanguageCommand}" ToolTip="切换中英输入" />
+                                    Command="{Binding ToggleLanguageCommand}" />
                         </Grid>
 
                         <!-- 第二列：4 等分 -->
@@ -1057,18 +1042,18 @@
                             </Grid.RowDefinitions>
 
                             <Button Style="{StaticResource PadActionKeyStyle}"
-                                    Command="{Binding PadBackspaceCommand}" ToolTip="撤销一笔；没有笔迹时删除已上屏字符（Backspace）">
+                                    Command="{Binding PadBackspaceCommand}">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Backspace}" Width="20" Height="20" />
                             </Button>
 
                             <Button Grid.Row="1" Content="重写" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding ClearCommand}" ToolTip="重写：清空手写板" />
+                                    Command="{Binding ClearCommand}" />
 
                             <Button Grid.Row="2" Content="空格" Style="{StaticResource PadKeyStyle}"
-                                    Command="{Binding CommitSymbolCommand}" CommandParameter=" " ToolTip="上屏空格" />
+                                    Command="{Binding CommitSymbolCommand}" CommandParameter=" " />
 
                             <Button Grid.Row="3" Style="{StaticResource PadEnterKeyStyle}"
-                                    Command="{Binding PadEnterCommand}" ToolTip="上屏首选候选；没有候选时把回车发给目标窗口（Enter）">
+                                    Command="{Binding PadEnterCommand}">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.Enter}" Width="20" Height="20" />
                             </Button>
                         </Grid>
@@ -1158,11 +1143,11 @@
                             </ScrollViewer>
                             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Content="编辑…" Style="{StaticResource ToolButtonStyle}"
-                                        Click="OnEditSpeechReview" ToolTip="在单独窗口中修改语音结果" />
+                                        Click="OnEditSpeechReview" />
                                 <Button Content="取消" Style="{StaticResource ToolButtonStyle}"
-                                        Command="{Binding CancelSpeechReviewCommand}" ToolTip="丢弃本次语音结果（Esc）" />
+                                        Command="{Binding CancelSpeechReviewCommand}" />
                                 <Button Content="上屏" Style="{StaticResource ToolButtonStyle}"
-                                        Command="{Binding CommitSpeechReviewCommand}" ToolTip="把语音结果注入目标窗口" />
+                                        Command="{Binding CommitSpeechReviewCommand}" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -1213,8 +1198,7 @@
                                         <Button Style="{StaticResource CandidateCellStyle}"
                                                 BorderThickness="1"
                                                 Command="{Binding DataContext.CommitCandidateCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
-                                                CommandParameter="{Binding}"
-                                                ToolTip="{Binding Score, StringFormat='候选 {0} · 得分 {1:0.00}'}">
+                                                CommandParameter="{Binding}">
                                             <Viewbox Stretch="Uniform" StretchDirection="Both" Margin="2">
                                                 <TextBlock Text="{Binding EffectiveText}" FontSize="28" VerticalAlignment="Center" />
                                             </Viewbox>
@@ -1233,15 +1217,15 @@
                             </Grid.ColumnDefinitions>
 
                             <Button Grid.Column="0" Content="返回" Style="{StaticResource ToolButtonStyle}"
-                                    Command="{Binding CloseCandidatePanelCommand}" ToolTip="返回之前的输入面板" />
+                                    Command="{Binding CloseCandidatePanelCommand}" />
                             <Button Grid.Column="1" Content="清空" Style="{StaticResource ToolButtonStyle}"
-                                    Command="{Binding ClearCodeCommand}" ToolTip="清空当前编码" />
+                                    Command="{Binding ClearCodeCommand}" />
                             <TextBlock Grid.Column="2" Text="{Binding CandidatePanelPageIndicator}"
                                        Foreground="{DynamicResource SubtleForeground}" FontSize="12"
                                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <Button Grid.Column="3" Style="{StaticResource ToolButtonStyle}"
                                     Command="{Binding NextCandidatePanelPageCommand}"
-                                    IsEnabled="{Binding CanCandidatePanelNext}" ToolTip="下一页候选">
+                                    IsEnabled="{Binding CanCandidatePanelNext}">
                                 <Path Style="{StaticResource LucideIcon}" Data="{x:Static icons:AppIcons.ChevronsRight}" Width="16" Height="16" />
                             </Button>
                         </Grid>
@@ -1265,8 +1249,7 @@
                Background="Transparent"
                DragStarted="OnResizeGripDragStarted"
                DragDelta="OnResizeGripDragDelta"
-               DragCompleted="OnResizeGripDragCompleted"
-               ToolTip="拖动调整面板大小（按键自动匹配）">
+               DragCompleted="OnResizeGripDragCompleted">
             <Thumb.Template>
                 <ControlTemplate TargetType="Thumb">
                     <Border Background="Transparent" />
