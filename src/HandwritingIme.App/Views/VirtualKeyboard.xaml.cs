@@ -23,6 +23,24 @@ public partial class VirtualKeyboard : UserControl
     private int _symbolCategory;
     private int _symbolSubPage;
     private bool _shift;
+
+    // 符号键字体：Win7 没有 "Microsoft YaHei UI"，显式补上 Win7 自带的 "Microsoft YaHei"，
+    // 让全角标点 / 符号直接命中字体里的字形，不再依赖随系统版本差异很大的回退字体链。
+    // Win8+ 仍优先命中 "Microsoft YaHei UI"，外观与此前一致。
+    private static readonly FontFamily SymbolKeyFontFamily =
+        new("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI");
+
+    /// <summary>
+    /// 一帧键盘的渲染上下文：整块网格的字体 / 文案 / 高亮完全由它决定，
+    /// 不再在逐键创建时读取实时 ViewModel。否则空闲预热在别的模式下构建的缓存网格
+    /// 会带上错误的字号 / 语言键文案 / 激活态，首次切入该面时显示异常。
+    /// </summary>
+    private readonly record struct KeyRenderContext(
+        PadKeyboardFace Face,
+        bool IsEnglish,
+        bool IsEnglishWordMode,
+        bool IsLanguageToggleActive,
+        string? LanguageToggleLabel);
     /// <summary>「英文·中」键双击判定：单击延迟到计时器到期执行，期间再次点击视为双击进单词模式。</summary>
     private DispatcherTimer? _languageDoubleClickTimer;
     private bool _languageClickPending;
@@ -406,6 +424,12 @@ public partial class VirtualKeyboard : UserControl
         // 整块键盘共用同一键高：字号 / 内边距 / 图标尺寸 / 按键样式只依赖键高，
         // 每帧只算一次、由所有按键共享，避免 60+ 颗键重复计算与反复 FindResource。
         var spec = new KeyRenderSpec(this, keyHeight, usesImageCap);
+        var context = new KeyRenderContext(
+            face,
+            isEnglish,
+            isEnglishWordMode,
+            scenario is null ? _viewModel?.IsLanguageToggleActive == true : isEnglish && isEnglishWordMode,
+            scenario?.LanguageToggleLabel ?? _viewModel?.LanguageToggleLabel);
 
         var rows = page.Rows.Count;
         var units = Math.Max(1, (int)Math.Round(VirtualKeyboardLayouts.PageUnits(page)));
@@ -445,7 +469,7 @@ public partial class VirtualKeyboard : UserControl
 
             // 符号页固定 4 行符号 + 1 行功能键，整块布局与其它面一致：不滚动、不裁切，
             // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
-            grid = BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec);
+            grid = BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec, context);
             _gridCache[cacheKey] = grid;
         }
 
@@ -460,6 +484,8 @@ public partial class VirtualKeyboard : UserControl
         {
             RowsHost.Children.Clear();
             RowsHost.Children.Add(grid);
+            // 重新挂载的缓存网格 / 刚建好的网格强制重绘一次，避免 Win7 分层窗口首帧残留方块。
+            grid.InvalidateVisual();
         }
     }
 
@@ -469,7 +495,8 @@ public partial class VirtualKeyboard : UserControl
     /// </summary>
     private Grid BuildGridWindow(
         VirtualKeyboardPage page, int rowStart, int rowCount,
-        double keyHeight, double gap, double contentWidth, double unit, int units, KeyRenderSpec spec)
+        double keyHeight, double gap, double contentWidth, double unit, int units, KeyRenderSpec spec,
+        KeyRenderContext context)
     {
         // 每行的起始列：本行 Indent + 从更早行开始、位于其最左侧（起始列为 0）、
         // 且 RowSpan 跨到本行的键宽度。参考图笔画面 / 九键面最左的「，。！？」竖排 Stack
@@ -532,8 +559,8 @@ public partial class VirtualKeyboard : UserControl
 
                 var keyWidth = (span * unit) - gap;
                 var element = key.IsStack
-                    ? BuildStack(key, keyWidth, keyHeight, gap, spec)
-                    : CreateButton(key, keyWidth, keyHeight, spec);
+                    ? BuildStack(key, keyWidth, keyHeight, gap, spec, context)
+                    : CreateButton(key, keyWidth, keyHeight, spec, context);
 
                 Grid.SetRow(element, rowIndex);
                 Grid.SetRowSpan(element, Math.Max(1, Math.Min(key.RowSpan, rowCount - rowIndex)));
@@ -555,7 +582,7 @@ public partial class VirtualKeyboard : UserControl
     }
 
     /// <summary>竖排小格（参考图笔画面的 ，。！？ 列）：一个格子内上下堆叠多个可点小键。</summary>
-    private FrameworkElement BuildStack(VirtualKeyboardKey key, double keyWidth, double keyHeight, double gap, KeyRenderSpec spec)
+    private FrameworkElement BuildStack(VirtualKeyboardKey key, double keyWidth, double keyHeight, double gap, KeyRenderSpec spec, KeyRenderContext context)
     {
         var stack = key.Stack!;
         var cells = new Grid();
@@ -566,7 +593,7 @@ public partial class VirtualKeyboard : UserControl
 
         for (var i = 0; i < stack.Count; i++)
         {
-            var button = CreateButton(stack[i], keyWidth, keyHeight, spec, compact: true);
+            var button = CreateButton(stack[i], keyWidth, keyHeight, spec, context, compact: true);
             Grid.SetRow(button, i);
             button.Margin = new Thickness(0, 0, 0, i == stack.Count - 1 ? 0 : 2);
             cells.Children.Add(button);
@@ -610,7 +637,7 @@ public partial class VirtualKeyboard : UserControl
         }
     }
 
-    private ButtonBase CreateButton(VirtualKeyboardKey key, double keyWidth, double keyHeight, KeyRenderSpec spec, bool compact = false)
+    private ButtonBase CreateButton(VirtualKeyboardKey key, double keyWidth, double keyHeight, KeyRenderSpec spec, KeyRenderContext context, bool compact = false)
     {
         // 所有「功能语义」键统一走 ModifierKeyStyle：分词 / 中英 / 符号切换 / 翻页 /
         // 通配符 / 重写等，保证在每套皮肤里都比普通字母键深一档，且前景色随皮肤适配。
@@ -632,7 +659,7 @@ public partial class VirtualKeyboard : UserControl
             KeyboardKeyAction.Enter => spec.EnterStyle,
             KeyboardKeyAction.Backspace => spec.AccentStyle,
             // 「单词」模式激活时，高亮底行「英文·中 → 单词模式」键（用户要求变色）。
-            KeyboardKeyAction.SwitchLanguage when _viewModel?.IsLanguageToggleActive == true => spec.ActiveModifierStyle,
+            KeyboardKeyAction.SwitchLanguage when context.IsLanguageToggleActive => spec.ActiveModifierStyle,
             _ when isModifier => spec.ModifierStyle,
             _ => spec.KeyStyle,
         };
@@ -660,7 +687,7 @@ public partial class VirtualKeyboard : UserControl
         // 符号键保持与字母 / 数字键同一套字体与同一渲染模式（Ideal + Microsoft YaHei UI），
         // 只把字号放大一档让标点更醒目；不再用 Display 模式，否则符号会呈现为另一套
         // 点阵字形，跟其它文字数字的字体明显不同。两种基准字号都在 spec 里按键高算过一次。
-        var isSymbolKey = _viewModel?.KeyboardFace == PadKeyboardFace.Symbols
+        var isSymbolKey = context.Face == PadKeyboardFace.Symbols
             && key.Action == KeyboardKeyAction.Text;
         var labelFontSize = isSymbolKey ? spec.SymbolFontSize : spec.LabelFontSize;
 
@@ -777,10 +804,10 @@ public partial class VirtualKeyboard : UserControl
             //  - 英文态标点键：显示半角 Ascii（, . 等），所见即所得；
             //  - 英文字母键：键帽按「小写/大写」键状态显示（BuildLetters 已生成），不再强制大写；
             //  - 拼音态字母键：保持键帽印大写的惯例（实际输入仍按拼音编码，与显示无关）。
-            var isEnglish = _viewModel?.IsEnglishMode == true;
+            var isEnglish = context.IsEnglish;
             var displayLabel = key.Action switch
             {
-                KeyboardKeyAction.SwitchLanguage => _viewModel?.LanguageToggleLabel ?? key.Label,
+                KeyboardKeyAction.SwitchLanguage => context.LanguageToggleLabel ?? key.Label,
                 KeyboardKeyAction.Text when isEnglish && key.Ascii is not null => key.Ascii,
                 KeyboardKeyAction.Letter when isEnglish => key.Label,
                 KeyboardKeyAction.Letter => key.Label.ToUpperInvariant(),
@@ -792,6 +819,10 @@ public partial class VirtualKeyboard : UserControl
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = textFontSize,
             };
+            if (isSymbolKey)
+            {
+                label.FontFamily = SymbolKeyFontFamily;
+            }
             // 中文·英 的间隔号在字体里是小号字形，直接跟汉字同号渲染会显得
             // 「高度不一致 / 大小不一致」；单独放大间隔号并居中基线。
             if (displayLabel.Contains('·'))
