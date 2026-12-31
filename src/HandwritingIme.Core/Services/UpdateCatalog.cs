@@ -9,7 +9,8 @@ public sealed record UpdateRelease(
     string? InstallerUrl,
     string? ChecksumUrl,
     string Notes,
-    bool HasAsset = true);
+    bool HasAsset = true,
+    bool IsForced = false);
 
 public enum UpdateCheckStatus
 {
@@ -23,7 +24,8 @@ public sealed record UpdateCheckResult(
     UpdateCheckStatus Status,
     string Message,
     UpdateRelease? Release,
-    string? RemoteVersion);
+    string? RemoteVersion,
+    bool IsForced = false);
 
 /// <summary>
 /// 与 LitheScape / LitheZones 对齐的更新探测纯逻辑：
@@ -38,11 +40,25 @@ public static class UpdateCatalog
     public const string UpToDatePrefix = "已是最新版本";
     public const string UnavailableMessage = "暂时无法连接更新服务器";
 
+    /// <summary>
+    /// 发行版正文中出现此标记时，该版本被标记为「强制更新」：
+    /// 所有低于该版本的客户端启动后自动下载安装，无需用户手动点击「软件更新」。
+    /// 放在 HTML 注释里，不影响 Gitee / GitHub 页面展示。
+    /// </summary>
+    public const string ForceUpdateMarker = "<!-- lithetouch:force-update -->";
+
     public static string GiteeLatestUrl =>
         $"https://gitee.com/api/v5/repos/{GiteeRepo}/releases/latest";
 
     public static string GitHubLatestUrl =>
         $"https://api.github.com/repos/{GitHubRepo}/releases/latest";
+
+    // Gitee 默认按创建时间升序返回（per_page=10 会漏掉最新发行版），必须显式 direction=desc。
+    public static string GiteeReleasesUrl =>
+        $"https://gitee.com/api/v5/repos/{GiteeRepo}/releases?per_page=10&direction=desc";
+
+    public static string GitHubReleasesUrl =>
+        $"https://api.github.com/repos/{GitHubRepo}/releases?per_page=10&direction=desc";
 
     /// <summary>解析 v0.1.2 / 0.1.2-beta 这类版本号，只取前三段前导数字。</summary>
     public static Version? ParseVersion(string? value)
@@ -121,7 +137,8 @@ public static class UpdateCatalog
                 fallback.InstallerUrl,
                 primary.ChecksumUrl ?? fallback.ChecksumUrl,
                 string.IsNullOrWhiteSpace(primary.Notes) ? fallback.Notes : primary.Notes,
-                primary.HasAsset || fallback.HasAsset);
+                primary.HasAsset || fallback.HasAsset,
+                primary.IsForced || fallback.IsForced);
         }
         return primary;
     }
@@ -194,7 +211,7 @@ public static class UpdateCatalog
             var hasAsset = installerUrl is not null;
             installerUrl ??= StandardInstallerUrl(version, gitee);
             checksumUrl ??= StandardChecksumUrl(version, gitee);
-            return new UpdateRelease(version, installerUrl, checksumUrl, notes, hasAsset);
+            return new UpdateRelease(version, installerUrl, checksumUrl, notes, hasAsset, IsForcedUpdate(notes));
         }
         catch (JsonException)
         {
@@ -214,6 +231,143 @@ public static class UpdateCatalog
         return StandardInstallerUrl(version, gitee) + ".sha256";
     }
 
+    /// <summary>判断发行版正文是否把该版本标记为强制更新。</summary>
+    public static bool IsForcedUpdate(string? notes)
+    {
+        if (string.IsNullOrWhiteSpace(notes))
+        {
+            return false;
+        }
+
+        if (notes.Contains(ForceUpdateMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // 兼容人工在 Release 正文里直接写「强制更新：是」/「force-update: true」。
+        foreach (var line in notes.Split('\n'))
+        {
+            var text = line.Trim().TrimStart('-', '*', '#').Trim();
+            if (text.StartsWith("强制更新", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("force-update", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("force_update", StringComparison.OrdinalIgnoreCase))
+            {
+                var colon = text.IndexOfAny(new[] { '：', ':', '=' });
+                if (colon < 0)
+                {
+                    return true;
+                }
+
+                var value = text[(colon + 1)..].Trim().TrimEnd('。', '.').ToLowerInvariant();
+                if (value is "是" or "true" or "yes" or "1" or "开启" or "必须")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>解析 /releases 列表接口（Gitee / GitHub 字段一致）。</summary>
+    public static IReadOnlyList<UpdateRelease> ParseReleaseList(string? json, bool gitee = true)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return Array.Empty<UpdateRelease>();
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<UpdateRelease>();
+            }
+
+            var list = new List<UpdateRelease>();
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                var parsed = ParseReleaseResponse(element.GetRawText(), gitee);
+                if (parsed is not null)
+                {
+                    list.Add(parsed);
+                }
+            }
+
+            return list;
+        }
+        catch (JsonException)
+        {
+            return Array.Empty<UpdateRelease>();
+        }
+    }
+
+    /// <summary>
+    /// 在所有高于当前版本的 Release 中寻找「强制更新」标记，取其中最高版本。
+    /// 即使之后又发布了非强制的新版本，旧版本仍会被强制升级到至少该强制版本。
+    /// </summary>
+    public static UpdateRelease? FindForcedUpdate(string currentVersion, IEnumerable<UpdateRelease> releases)
+    {
+        UpdateRelease? best = null;
+        foreach (var release in releases)
+        {
+            if (!release.IsForced || !IsNewer(release.Version, currentVersion))
+            {
+                continue;
+            }
+
+            if (best is null || ParseVersion(release.Version) > ParseVersion(best.Version))
+            {
+                best = release;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>用两端 /releases 列表统一评估：取最高版本，并识别是否存在强制更新。</summary>
+    public static UpdateCheckResult EvaluateFromList(
+        string currentVersion,
+        IReadOnlyList<UpdateRelease> gitee,
+        IReadOnlyList<UpdateRelease> github)
+    {
+        var all = gitee.Concat(github).ToArray();
+        if (all.Length == 0)
+        {
+            return new UpdateCheckResult(UpdateCheckStatus.Unavailable, UnavailableMessage, null, null);
+        }
+
+        var primary = PickRelease(gitee.FirstOrDefault(), github.FirstOrDefault());
+        // 列表不一定按版本号排序：确保挑出版本号最高的那一条。
+        foreach (var candidate in all)
+        {
+            var candidateVersion = ParseVersion(candidate.Version);
+            var primaryVersion = primary is null ? null : ParseVersion(primary.Version);
+            if (candidateVersion is not null && (primaryVersion is null || candidateVersion > primaryVersion))
+            {
+                primary = candidate;
+            }
+        }
+
+        if (primary is null || !IsNewer(primary.Version, currentVersion))
+        {
+            return new UpdateCheckResult(
+                UpdateCheckStatus.UpToDate,
+                $"{UpToDatePrefix} v{currentVersion}",
+                null,
+                primary?.Version);
+        }
+
+        var forced = FindForcedUpdate(currentVersion, all);
+        return new UpdateCheckResult(
+            UpdateCheckStatus.NewVersion,
+            FormatHint(primary, forced is not null),
+            primary,
+            primary.Version,
+            forced is not null);
+    }
+
     public static UpdateCheckResult Evaluate(string currentVersion, UpdateRelease? gitee, UpdateRelease? github)
     {
         var release = PickRelease(gitee, github);
@@ -231,11 +385,13 @@ public static class UpdateCatalog
                 release.Version);
         }
 
+        var forced = release.IsForced || FindForcedUpdate(currentVersion, new[] { gitee, github }.OfType<UpdateRelease>()) is not null;
         return new UpdateCheckResult(
             UpdateCheckStatus.NewVersion,
-            FormatHint(release),
+            FormatHint(release, forced),
             release,
-            release.Version);
+            release.Version,
+            forced);
     }
 
     /// <summary>从更新说明里摘第一条变更项，避免把标题行重复念一遍。</summary>
@@ -260,12 +416,15 @@ public static class UpdateCatalog
         return new string(briefChars);
     }
 
-    public static string FormatHint(UpdateRelease release)
+    public static string FormatHint(UpdateRelease release, bool isForced = false)
     {
         var brief = ReleaseBrief(release);
-        return string.IsNullOrWhiteSpace(brief)
-            ? $"发现新版本 {release.Version}。点击托盘菜单「软件更新」下载安装。"
-            : $"发现新版本 {release.Version}：{brief}。点击托盘菜单「软件更新」下载安装。";
+        var head = string.IsNullOrWhiteSpace(brief)
+            ? $"发现新版本 {release.Version}"
+            : $"发现新版本 {release.Version}：{brief}";
+        return isForced
+            ? $"{head}。此版本为强制更新，启动后将自动下载安装。"
+            : $"{head}。点击托盘菜单「软件更新」下载安装。";
     }
 
     /// <summary>从 .sha256 文件文本中取第一个 64 位十六进制串。</summary>
