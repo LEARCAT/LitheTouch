@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -30,11 +31,35 @@ public partial class VirtualKeyboard : UserControl
     private static readonly FontFamily SymbolKeyFontFamily =
         new("Microsoft YaHei UI, Microsoft YaHei, Segoe UI Symbol, Segoe UI");
 
-    // 表情 / 交通工具等 emoji 字形：Win7 自带的字体没有这些码位，统一用内嵌的 Noto Emoji
-    // （SIL OFL 1.1，随程序打包为 WPF 资源字体），避免键帽显示成方块。
-    private static readonly FontFamily EmojiKeyFontFamily = new(
+    // 表情 / 交通工具等 emoji 字形分两条来源：
+    //  - Win8+ / Win10 / Win11 系统自带 Segoe UI Emoji，优先直接用系统字体；
+    //    之前一律强制内嵌字体时，部分 Win10 机器反而解析不到字形显示成方块。
+    //  - Win7 自带字体没有这些码位，用内嵌的 Noto Emoji（SIL OFL 1.1，静态实例化，
+    //    随程序打包为 WPF 资源字体）兜底，避免键帽显示成方块。
+    private static readonly FontFamily EmbeddedEmojiKeyFontFamily = new(
         new Uri("pack://application:,,,/HandwritingIme;component/"),
         "./Assets/Fonts/#Noto Emoji");
+
+    private static readonly FontFamily SystemEmojiKeyFontFamily =
+        new("Segoe UI Emoji, Segoe UI Symbol, Microsoft YaHei UI, Microsoft YaHei");
+
+    private static readonly FontFamily EmojiKeyFontFamily = HasSystemEmojiFont()
+        ? SystemEmojiKeyFontFamily
+        : EmbeddedEmojiKeyFontFamily;
+
+    /// <summary>系统是否自带 Segoe UI Emoji（Win8+ 通常都有；Win7 没有）。</summary>
+    private static bool HasSystemEmojiFont()
+    {
+        try
+        {
+            var fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            return File.Exists(Path.Combine(fonts, "seguiemj.ttf"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// 一帧键盘的渲染上下文：整块网格的字体 / 文案 / 高亮完全由它决定，
