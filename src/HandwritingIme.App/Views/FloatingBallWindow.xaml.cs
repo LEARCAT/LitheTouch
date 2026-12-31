@@ -34,6 +34,7 @@ public partial class FloatingBallWindow : Window
 
     private bool _dragging;
     private bool _moved;
+    private bool _dragHwndCaptured;
     private double _dragOriginScreenX;
     private double _dragOriginScreenY;
     private double _dragScale = 1;
@@ -76,7 +77,8 @@ public partial class FloatingBallWindow : Window
     {
         WindowInterop.ApplyNonActivatingStyles(this);
 
-        var source = PresentationSource.FromVisual(this) as HwndSource;
+        var handle = WindowInterop.GetHandle(this);
+        var source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         source?.AddHook(WndProc);
     }
 
@@ -86,6 +88,39 @@ public partial class FloatingBallWindow : Window
         {
             handled = true;
             return new IntPtr(NativeMethods.MaNoActivate);
+        }
+
+        // Win32 捕获拖动：每 WM_MOUSEMOVE 立即同步窗口位置，不走 WPF 命中测试 / 状态门控，
+        // 指针移出悬浮球小窗口也不会丢消息，显著改善「不跟手」。
+        if (msg == NativeMethods.WmMouseMove && _dragging)
+        {
+            ApplyBallDragDelta();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmLButtonUp && _dragging)
+        {
+            var wasMoved = _moved;
+            EndBallDrag();
+            handled = true;
+            if (!wasMoved)
+            {
+                OpenPadRequested?.Invoke(this, EventArgs.Empty);
+            }
+            else
+            {
+                SnapAndReport();
+            }
+
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmCaptureChanged && _dragHwndCaptured)
+        {
+            EndBallDrag(releaseCapture: false);
+            handled = true;
+            return IntPtr.Zero;
         }
 
         return IntPtr.Zero;
@@ -212,7 +247,18 @@ public partial class FloatingBallWindow : Window
 
     private void OnBallMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left)
+        if (e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
+        {
+            return;
+        }
+
+        if (_dragging || _dragHwndCaptured)
+        {
+            EndBallDrag();
+        }
+
+        var hwnd = WindowInterop.GetHandle(this);
+        if (hwnd == IntPtr.Zero)
         {
             return;
         }
@@ -240,28 +286,31 @@ public partial class FloatingBallWindow : Window
         }
         _dragLeft = Left;
         _dragTop = Top;
-        BallRoot.CaptureMouse();
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+        NativeMethods.SetCapture(hwnd);
+        _dragHwndCaptured = NativeMethods.GetCapture() == hwnd;
+        if (!_dragHwndCaptured)
+        {
+            BallRoot.CaptureMouse();
+        }
         e.Handled = true;
     }
 
-    private void OnBallMouseMove(object sender, MouseEventArgs e)
+    /// <summary>Win32 拖动增量：直接按屏幕物理位移更新窗口 DIP 坐标，无 WPF 状态门控。</summary>
+    private void ApplyBallDragDelta()
     {
-        if (!_dragging || _locked || e.LeftButton != MouseButtonState.Pressed)
+        if (_locked || !WindowInterop.TryGetCursorPosition(out var screenX, out var screenY))
         {
             return;
         }
 
-        if (!WindowInterop.TryGetCursorPosition(out var screenX, out var screenY))
-        {
-            return;
-        }
-
-        // 屏幕物理位移 ÷ DPI = DIP 位移，加到拖动开始时的 Left/Top 上。
-        // 用屏幕坐标而非 e.GetPosition(this)，窗口移动不会反过来影响位移计算，跟手。
         var dx = (screenX - _dragOriginScreenX) / _dragScale;
         var dy = (screenY - _dragOriginScreenY) / _dragScale;
 
-        if (!_moved && Math.Abs(dx) + Math.Abs(dy) < 4)
+        if (!_moved && Math.Abs(dx) + Math.Abs(dy) < 2)
         {
             return;
         }
@@ -269,23 +318,57 @@ public partial class FloatingBallWindow : Window
         _moved = true;
         Left = _dragLeft + dx;
         Top = _dragTop + dy;
-        e.Handled = true;
     }
 
-    private void OnBallMouseUp(object sender, MouseButtonEventArgs e)
+    private void EndBallDrag(bool releaseCapture = true)
     {
-        if (!_dragging)
+        if (!_dragging && !_dragHwndCaptured)
         {
             return;
         }
 
         _dragging = false;
-        BallRoot.ReleaseMouseCapture();
+        _dragHwndCaptured = false;
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+
+        if (releaseCapture)
+        {
+            NativeMethods.ReleaseCapture();
+        }
+    }
+
+    /// <summary>全局鼠标钩子收到任意左键抬起时兜底复位拖拽。</summary>
+    public void NotifyGlobalLeftButtonUp()
+    {
+        EndBallDrag();
+    }
+
+    private void OnBallMouseMove(object sender, MouseEventArgs e)
+    {
+        // 拖动已由 WndProc 的 WM_MOUSEMOVE 接管；仅 Win32 SetCapture 失效退回 WPF 捕获时兜底。
+        if (_dragging && !_dragHwndCaptured && e.LeftButton == MouseButtonState.Pressed)
+        {
+            ApplyBallDragDelta();
+            e.Handled = true;
+        }
+    }
+
+    private void OnBallMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_dragging && !_dragHwndCaptured)
+        {
+            return;
+        }
+
+        var wasMoved = _moved;
+        EndBallDrag();
         e.Handled = true;
 
-        if (!_moved)
+        if (!wasMoved)
         {
-            // 单击：打开 / 隐藏手写板。
             OpenPadRequested?.Invoke(this, EventArgs.Empty);
             return;
         }
