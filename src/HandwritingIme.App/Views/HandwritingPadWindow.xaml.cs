@@ -43,6 +43,16 @@ public partial class HandwritingPadWindow : Window
     private bool _syncingSize;
     private bool _resizingPanel;
 
+    // 右下角缩放手柄的触摸路径：不依赖 WPF 把触摸提升为鼠标事件。触摸提升后的 MouseUp
+    // 可能被窗口级触摸处理吞掉，Thumb 收不到 DragCompleted，SuspendRebuild 会一直为 true，
+    // 表现为触摸调整大小后键盘键帽不重排、要点一下空白才恢复。
+    private int _resizeTouchId = -1;
+    private TouchDevice? _resizeTouchDevice;
+    private double _resizeTouchStartX;
+    private double _resizeTouchStartY;
+    private double _resizeStartWidth;
+    private double _resizeStartHeight;
+
     // 符号分类栏：鼠标按住左右拖动横向滑动；触摸也走同一套横滑逻辑（窗口级接管，
     // 不依赖 WPF Panning，避免被按钮轻点拦截或 Panning 吞掉 TouchUp）。
     private bool _categoryDragging;
@@ -91,6 +101,7 @@ public partial class HandwritingPadWindow : Window
         VirtualKeyboardPanel.ViewModel = viewModel;
 
         SourceInitialized += OnSourceInitialized;
+        LostTouchCapture += OnWindowLostTouchCapture;
         InkSurface.StrokeCollected += OnStrokeCollected;
         _viewModel.HideRequested += (_, _) => HidePad();
 
@@ -448,6 +459,7 @@ public partial class HandwritingPadWindow : Window
 
     public void HidePad()
     {
+        EndTouchResize();
         EndDrag();
         InkSurface.CancelCurrentStroke();
         _viewModel.OnPadHidden();
@@ -546,6 +558,12 @@ public partial class HandwritingPadWindow : Window
     private void OnResizeGripDragCompleted(object sender, DragCompletedEventArgs e)
     {
         // 松手后恢复尺寸同步与工作区约束，再一次性重排键盘按钮并只写一次 settings.json。
+        CompletePanelResize();
+    }
+
+    /// <summary>鼠标 / 触摸两条缩放路径共用的收尾：恢复键盘重排并落盘尺寸。</summary>
+    private void CompletePanelResize()
+    {
         _resizingPanel = false;
         SyncWindowSize();
         KeepOnScreen();
@@ -556,12 +574,88 @@ public partial class HandwritingPadWindow : Window
         }
     }
 
+    /// <summary>触摸命中右下角缩放手柄时接管，走与鼠标 DragDelta 相同的尺寸更新。</summary>
+    private bool TryBeginResizeTouch(TouchEventArgs e)
+    {
+        if (_resizeTouchId != -1 || _resizingPanel || DataContext is not ViewModels.PadViewModel viewModel)
+        {
+            return false;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        if (source is null || !IsDescendantOf(source, ResizeGrip))
+        {
+            return false;
+        }
+
+        var point = e.GetTouchPoint(this).Position;
+        _resizeTouchId = e.TouchDevice.Id;
+        _resizeTouchDevice = e.TouchDevice;
+        _resizeTouchStartX = point.X;
+        _resizeTouchStartY = point.Y;
+        _resizeStartWidth = viewModel.PadWidth;
+        _resizeStartHeight = viewModel.PadHeight;
+        _resizingPanel = true;
+        VirtualKeyboardPanel.SuspendRebuild = true;
+        CaptureTouch(e.TouchDevice);
+        (Application.Current as App)?.BeginPadInteraction();
+        e.Handled = true;
+        return true;
+    }
+
+    private void ApplyTouchResize(TouchEventArgs e)
+    {
+        if (DataContext is not ViewModels.PadViewModel viewModel)
+        {
+            return;
+        }
+
+        var point = e.GetTouchPoint(this).Position;
+        viewModel.ResizePanel(
+            _resizeStartWidth + (point.X - _resizeTouchStartX),
+            _resizeStartHeight + (point.Y - _resizeTouchStartY),
+            persist: false);
+    }
+
+    private void EndTouchResize()
+    {
+        if (_resizeTouchId == -1)
+        {
+            return;
+        }
+
+        var device = _resizeTouchDevice;
+        _resizeTouchId = -1;
+        _resizeTouchDevice = null;
+        if (device is not null)
+        {
+            ReleaseTouchCapture(device);
+        }
+
+        (Application.Current as App)?.EndPadInteraction();
+        CompletePanelResize();
+    }
+
+    private void OnWindowLostTouchCapture(object sender, TouchEventArgs e)
+    {
+        if (_resizeTouchId != -1 && e.TouchDevice.Id == _resizeTouchId)
+        {
+            EndTouchResize();
+        }
+    }
+
     /// <summary>
     /// 触摸按下：记录触点起点与命中的按钮，供抬起时判定"轻点"。
     /// 不处理 e.Handled，画布书写与其它手势仍照常进行。
     /// </summary>
     private void OnWindowTouchDown(object sender, TouchEventArgs e)
     {
+        // 右下角缩放手柄优先：独立驱动尺寸，不参与按钮轻点与面板拖动。
+        if (TryBeginResizeTouch(e))
+        {
+            return;
+        }
+
         // 符号分类栏优先：触摸横滑 / 轻点分类单独处理，不进入按钮轻点与面板拖动。
         if (TryBeginSymbolCategoryTouch(e))
         {
@@ -609,6 +703,14 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnWindowTouchUp(object sender, TouchEventArgs e)
     {
+        // 右下角缩放手柄触摸抬起：恢复键盘重排并保存尺寸。
+        if (_resizeTouchId != -1 && e.TouchDevice.Id == _resizeTouchId)
+        {
+            e.Handled = true;
+            EndTouchResize();
+            return;
+        }
+
         // 符号分类栏触摸抬起：拖动则只结束滚动，轻点则选中按下的分类。
         if (_categoryTouchId != -1 && e.TouchDevice.Id == _categoryTouchId)
         {
@@ -686,6 +788,13 @@ public partial class HandwritingPadWindow : Window
     /// <summary>触摸拖动面板：按触点屏幕位移更新窗口位置。</summary>
     private void OnWindowTouchMove(object sender, TouchEventArgs e)
     {
+        if (_resizeTouchId != -1 && e.TouchDevice.Id == _resizeTouchId)
+        {
+            e.Handled = true;
+            ApplyTouchResize(e);
+            return;
+        }
+
         if (_categoryTouchId != -1 && e.TouchDevice.Id == _categoryTouchId)
         {
             e.Handled = true;
