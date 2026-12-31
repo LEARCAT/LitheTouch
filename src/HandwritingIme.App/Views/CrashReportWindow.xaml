@@ -97,8 +97,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button Content="复制详情"
                         Style="{StaticResource CrashButtonStyle}"
-                        Click="OnCopyClick"
-                        ToolTip="把完整异常详情复制到剪贴板（也可在文本框里 Ctrl+A / Ctrl+C）" />
+                        Click="OnCopyClick" />
                 <Button Content="打开日志所在文件夹"
                         Style="{StaticResource CrashButtonStyle}"
                         Click="OnOpenLogFolderClick" />
