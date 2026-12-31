@@ -32,6 +32,8 @@ public partial class HandwritingPadWindow : Window
     private int _dragStartCursorY;
     private int _lastCursorX;
     private int _lastCursorY;
+    private double _dragScale = 1;
+    private bool _dragHwndCaptured;
 
     // 符号分类栏：鼠标按住左右拖动横向滑动（触摸由 PanningMode 处理，滚轮另有处理）。
     private bool _categoryDragging;
@@ -330,6 +332,7 @@ public partial class HandwritingPadWindow : Window
 
     public void HidePad()
     {
+        EndDrag();
         InkSurface.CancelCurrentStroke();
         _viewModel.OnPadHidden();
 
@@ -341,7 +344,10 @@ public partial class HandwritingPadWindow : Window
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
-        _source = PresentationSource.FromVisual(this) as HwndSource;
+        // 启动时 EnsureHandle 预创建 HWND，此刻 PresentationSource.FromVisual 可能仍为 null；
+        // 必须由 HWND 反查 HwndSource，否则消息钩子挂不上，Win32 拖动 / 捕获处理全部失效。
+        var handle = WindowInterop.GetHandle(this);
+        _source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         _source?.AddHook(WndProc);
 
         // 必须等 HWND 创建后追加扩展样式。
@@ -355,6 +361,29 @@ public partial class HandwritingPadWindow : Window
             // 鼠标点击不激活窗口。
             handled = true;
             return new IntPtr(NativeMethods.MaNoActivate);
+        }
+
+        // 拖动走 Win32 SetCapture：窗口级直接收 WM_MOUSEMOVE / WM_LBUTTONUP，
+        // 不走 WPF 命中测试与提升鼠标事件，既跟手又保证拖出窗口松手不会卡住捕获。
+        if (msg == NativeMethods.WmMouseMove && _dragging)
+        {
+            ApplyDragDelta();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmLButtonUp && _dragging)
+        {
+            EndDrag();
+            handled = true;
+            return IntPtr.Zero;
+        }
+
+        if (msg == NativeMethods.WmCaptureChanged && _dragHwndCaptured)
+        {
+            EndDrag(releaseCapture: false);
+            handled = true;
+            return IntPtr.Zero;
         }
 
         return IntPtr.Zero;
@@ -671,9 +700,15 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnPanelMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.Handled || e.ChangedButton != MouseButton.Left)
+        if (e.Handled || e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
         {
             return;
+        }
+
+        // 上一次拖拽若因异常残留，先彻底复位，避免再次点击画布被当成拖动。
+        if (_dragging || _dragHwndCaptured)
+        {
+            EndDrag();
         }
 
         // 事件来自可交互控件（画布 / 按钮 / Thumb / 滚动条）时不拖动。
@@ -728,7 +763,7 @@ public partial class HandwritingPadWindow : Window
     /// <summary>模式条 / 工具栏按下：开始拖动面板（空白处，不影响按钮点击）。</summary>
     private void OnDragHandleMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || sender is not IInputElement element)
+        if (e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
         {
             return;
         }
@@ -738,12 +773,18 @@ public partial class HandwritingPadWindow : Window
 
     private void BeginDrag(object sender, MouseButtonEventArgs e)
     {
-        if (e.Handled || sender is not IInputElement element)
+        if (e.Handled)
         {
             return;
         }
 
         if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
+        {
+            return;
+        }
+
+        var hwnd = WindowInterop.GetHandle(this);
+        if (hwnd == IntPtr.Zero)
         {
             return;
         }
@@ -754,25 +795,35 @@ public partial class HandwritingPadWindow : Window
         _dragStartCursorY = y;
         _lastCursorX = x;
         _lastCursorY = y;
-        Mouse.Capture(element);
+        // 起手时锁定当前显示器缩放，拖动跨帧不再逐帧 GetDpi / GetScaleFactor，
+        // 避免高 DPI / 多显示器下换算抖动造成「不跟手」。
+        _dragScale = WindowInterop.GetScaleFactorAt(x, y);
+        if (_dragScale <= 0)
+        {
+            _dragScale = 1;
+        }
+
+        // 先清掉 WPF 内部捕获（子控件可能捕获了鼠标），再用 Win32 SetCapture 接管。
+        // 这样即使拖到窗口外松手，也一定会收到 WM_LBUTTONUP 并释放状态。
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+        _mousePressButton = null;
+        NativeMethods.SetCapture(hwnd);
+        // Win7 等平台上若 SetCapture 未生效（GetCapture 不等于本窗口），
+        // 退回 WPF 捕获，确保拖拽仍可结束而不会卡住。
+        _dragHwndCaptured = NativeMethods.GetCapture() == hwnd;
+        if (!_dragHwndCaptured && sender is IInputElement element)
+        {
+            Mouse.Capture(element);
+        }
         e.Handled = true;
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    /// <summary>Win32 拖动增量：直接按物理像素位移更新窗口 DIP 坐标，不经过 WPF 命中测试。</summary>
+    private void ApplyDragDelta()
     {
-        base.OnMouseMove(e);
-
-        // 符号分类栏拖动优先：命中后直接吞掉事件，避免同时拖动整个面板。
-        if (UpdateSymbolCategoryDrag(e))
-        {
-            return;
-        }
-
-        if (!_dragging || e.LeftButton != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
         if (!WindowInterop.TryGetCursorPosition(out var x, out var y))
         {
             return;
@@ -787,32 +838,80 @@ public partial class HandwritingPadWindow : Window
             }
 
             _dragMoved = true;
+            _userMoved = true;
         }
 
-        // 逐帧增量：Left/Top 是 DIP，光标是物理像素，按当前显示器 DPI 换算。
-        var dpi = VisualTreeHelper.GetDpi(this);
-        if (dpi.DpiScaleX > 0)
-        {
-            Left += (x - _lastCursorX) / dpi.DpiScaleX;
-        }
-
-        if (dpi.DpiScaleY > 0)
-        {
-            Top += (y - _lastCursorY) / dpi.DpiScaleY;
-        }
-
+        Left += (x - _lastCursorX) / _dragScale;
+        Top += (y - _lastCursorY) / _dragScale;
         _lastCursorX = x;
         _lastCursorY = y;
-        e.Handled = true;
+    }
+
+    /// <summary>统一结束拖拽并释放 Win32 / WPF 捕获，幂等。</summary>
+    private void EndDrag(bool releaseCapture = true)
+    {
+        if (!_dragging && !_dragHwndCaptured)
+        {
+            return;
+        }
+
+        _dragging = false;
+        _dragMoved = false;
+        _dragHwndCaptured = false;
+        _mousePressButton = null;
+        if (Mouse.Captured is not null)
+        {
+            Mouse.Capture(null);
+        }
+
+        if (releaseCapture)
+        {
+            // ReleaseCapture 会紧接着投递 WM_CAPTURECHANGED，此时 _dragHwndCaptured
+            // 已清零，下面的钩子不会重入。
+            NativeMethods.ReleaseCapture();
+        }
+    }
+
+    /// <summary>全局鼠标钩子收到任意左键抬起时兜底复位拖拽，防止极端情况下状态残留。</summary>
+    public void NotifyGlobalLeftButtonUp()
+    {
+        EndDrag();
+        if (_categoryDragging)
+        {
+            _categoryDragging = false;
+            _categoryDragMoved = false;
+            _categoryClickIndex = null;
+            if (SymbolCategoryScroller.IsMouseCaptured)
+            {
+                SymbolCategoryScroller.ReleaseMouseCapture();
+            }
+        }
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        // 符号分类栏拖动优先：命中后直接吞掉事件，避免同时拖动整个面板。
+        // 面板整体拖动已交由 WndProc 的 WM_MOUSEMOVE 处理；
+        // 仅当 Win32 SetCapture 失效退回 WPF 捕获时才在这里兜底位移。
+        if (UpdateSymbolCategoryDrag(e))
+        {
+            return;
+        }
+
+        if (_dragging && !_dragHwndCaptured && e.LeftButton == MouseButtonState.Pressed)
+        {
+            ApplyDragDelta();
+            e.Handled = true;
+        }
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        if (_dragging)
+        if (_dragging || _dragHwndCaptured)
         {
-            _dragging = false;
-            _userMoved |= _dragMoved;
-            Mouse.Capture(null);
+            EndDrag();
             e.Handled = true;
         }
 
@@ -823,8 +922,7 @@ public partial class HandwritingPadWindow : Window
     {
         if (_dragging)
         {
-            _dragging = false;
-            _userMoved |= _dragMoved;
+            EndDrag(releaseCapture: false);
         }
 
         if (_categoryDragging)
@@ -910,6 +1008,7 @@ public partial class HandwritingPadWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        EndDrag();
         if (!_allowClose)
         {
             e.Cancel = true;
