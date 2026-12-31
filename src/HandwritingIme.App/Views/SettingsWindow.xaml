@@ -9,8 +9,7 @@
         Height="520"
         ResizeMode="NoResize"
         WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
+        Background="{DynamicResource PanelBackground}"
         WindowStartupLocation="CenterScreen"
         ShowInTaskbar="True"
         FontFamily="Microsoft YaHei UI, Segoe UI"
@@ -19,6 +18,13 @@
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType"
         PreviewKeyDown="OnWindowPreviewKeyDown">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0"
+                      ResizeBorderThickness="0"
+                      GlassFrameThickness="0"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
 
     <Window.Resources>
         <!-- 授权成功专用绿色，不受图标配色（石墨/松绿等）影响。 -->
@@ -416,12 +422,12 @@
         </Style>
     </Window.Resources>
 
-    <!-- 透明分层窗口与手写板一致：外框 12 圆角，内容裁到 11 圆角。 -->
+    <!-- 不透明窗口启用 ClearType；阴影交给 WindowChrome 的系统原生投影。 -->
     <Border Background="{DynamicResource PanelBackground}"
             BorderBrush="{DynamicResource PanelBorder}"
             BorderThickness="1"
-            CornerRadius="12">
-        <Border CornerRadius="11" controls:RoundedClip.Radius="11" Background="Transparent">
+            CornerRadius="0">
+        <Border CornerRadius="0" controls:RoundedClip.Radius="0" Background="Transparent">
             <Grid Margin="20">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />

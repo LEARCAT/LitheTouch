@@ -356,7 +356,7 @@ public partial class PadViewModel : ObservableObject
     public string CandidatePanelPageIndicator => $"{_candidatePanelPage + 1}/{CandidatePanelPageCount}";
 
     /// <summary>
-    /// 手写与键盘模式都保留 52 DIP 的顶部模式页签栏：
+    /// 手写与键盘模式都保留 50 DIP 的顶部模式页签栏（上方 10 + 内容 30 + 下方 10）：
     /// 多文手写面板顶部同样有 ⚙ 拼音 手写 笔画 数字 ✕ 这一排按钮。
     /// </summary>
     public GridLength ModeBarRowHeight => new(ShowsModeBar ? Layout.ModeBarHeight : 0);

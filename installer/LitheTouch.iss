@@ -1,5 +1,5 @@
 ﻿#define AppName "轻格手写 LitheTouch"
-#define AppVersion "0.1.15"
+#define AppVersion "0.1.16"
 #define AppPublisher "LiteSoft"
 #define AppExeName "LitheTouch.exe"
 

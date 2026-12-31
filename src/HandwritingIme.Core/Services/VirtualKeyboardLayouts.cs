@@ -365,7 +365,7 @@ public static class VirtualKeyboardLayouts
 
     /// <summary>
     /// 面板高度下限（DIP）：240 实测会导致键盘按键显示不全，按用户实测结果回退到 320。
-    /// 顶栏 52 + 候选条 64 + 外框 22 的固定行约 138，剩余内容区在 320 时按键可完整显示。
+    /// 顶栏 50 + 候选条 64 + 外框 22 的固定行约 136，剩余内容区在 320 时按键可完整显示。
     /// 设置窗口与拖拽缩放共用这条下限。
     /// </summary>
     public const double MinimumPanelHeight = 320;
