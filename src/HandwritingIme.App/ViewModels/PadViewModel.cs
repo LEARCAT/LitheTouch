@@ -744,7 +744,24 @@ public partial class PadViewModel : ObservableObject
     partial void OnPadWidthChanged(double value) => OnLayoutChanged();
 
     /// <summary>窗口高度变化通知（WPF 无边框窗 Height 绑定偶发不刷新，窗口直接订阅此事件同步高度）。</summary>
-    public event Action<double>? HeightChanged;
+    private Action<double>? _heightChanged;
+
+    public event Action<double>? HeightChanged
+    {
+        add
+        {
+            // 启动时 ApplySettings 会在窗口创建之前触发一次 OnLayoutChanged，
+            // 去重缓存已记下当前高度；窗口随后订阅时必须重置缓存，否则同一高度的
+            // 后续布局变化都被吞掉，窗口绑定失效时再也不会收到纠正（面板被拉长）。
+            if (_heightChanged is null)
+            {
+                _lastNotifiedWindowHeight = -1;
+                _lastNotifiedWindowWidth = -1;
+            }
+            _heightChanged += value;
+        }
+        remove => _heightChanged -= value;
+    }
 
     private bool _layoutNotificationsPending;
     private double _lastNotifiedWindowHeight = -1;
@@ -763,7 +780,7 @@ public partial class PadViewModel : ObservableObject
         {
             _lastNotifiedWindowHeight = height;
             _lastNotifiedWindowWidth = width;
-            HeightChanged?.Invoke(height);
+            _heightChanged?.Invoke(height);
         }
         if (_layoutNotificationsPending)
         {
@@ -844,7 +861,7 @@ public partial class PadViewModel : ObservableObject
         OnPropertyChanged(nameof(CanvasRowRowHeight));
         OnPropertyChanged(nameof(KeyboardPanelHeight));
         OnPropertyChanged(nameof(TotalHeight));
-        HeightChanged?.Invoke(TotalHeight);
+        _heightChanged?.Invoke(TotalHeight);
     }
 
     /// <summary>模式对应的键盘面。</summary>
