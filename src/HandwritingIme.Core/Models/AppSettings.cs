@@ -154,8 +154,8 @@ public sealed class AppSettings
     /// <summary>英文模式：句首自动大写。</summary>
     public bool EnglishSentenceCapitalization { get; set; } = true;
 
-    /// <summary>手写板宽度（DIP）。全新安装默认 540（旧版 560）。</summary>
-    public double PadWidth { get; set; } = 540;
+    /// <summary>手写板宽度（DIP）。全新安装默认 480（旧版 560 / 540）。</summary>
+    public double PadWidth { get; set; } = 480;
 
     /// <summary>手写板高度（DIP）。全新安装默认 360（旧版随 DefaultPanelHeight=380）。</summary>
     public double PadHeight { get; set; } = 360;
