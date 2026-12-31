@@ -78,17 +78,6 @@ public partial class VirtualKeyboard : UserControl
         Interval = TimeSpan.FromMilliseconds(DoubleClickMs),
     };
     private bool _languageClickPending;
-    /// <summary>
-    /// 拉伸面板期间挂起键帽重建：窗口宽高由 HeightChanged 直接同步、始终跟手，
-    /// 但逐帧 Clear + 重建 60 多个按钮是卡顿主因。松手后调用 <see cref="ResumeRebuild"/> 重排一次即可。
-    /// </summary>
-    public bool SuspendRebuild { get; set; }
-
-    public void ResumeRebuild()
-    {
-        SuspendRebuild = false;
-        Rebuild();
-    }
 
     public VirtualKeyboard()
     {
@@ -248,9 +237,8 @@ public partial class VirtualKeyboard : UserControl
     /// </summary>
     public void Rebuild()
     {
-        // 拉伸面板期间挂起：只记一笔，松手后 ResumeRebuild 统一重排一次，
-        // 避免拖动每一帧都 Clear + 重建几十个按钮造成卡顿。窗口宽高仍由 HeightChanged 直接同步。
-        if (SuspendRebuild || _rebuildPending)
+        // 同一 UI 帧内多次调用只重建一次；拉伸面板时每帧随宽高实时重排。
+        if (_rebuildPending)
         {
             return;
         }
@@ -259,10 +247,7 @@ public partial class VirtualKeyboard : UserControl
         Dispatcher.BeginInvoke(new Action(() =>
         {
             _rebuildPending = false;
-            if (!SuspendRebuild)
-            {
-                RebuildCore();
-            }
+            RebuildCore();
         }));
     }
 
@@ -349,7 +334,7 @@ public partial class VirtualKeyboard : UserControl
     private void PrewarmOne()
     {
         _prewarmScheduled = false;
-        if (!IsLoaded || !IsVisible || _viewModel is null || SuspendRebuild)
+        if (!IsLoaded || !IsVisible || _viewModel is null)
         {
             return;
         }
