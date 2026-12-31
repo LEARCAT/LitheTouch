@@ -123,7 +123,7 @@ public class AppSettingsTests
 
         Assert.Equal(AppSettings.DefaultHotkey, settings.Hotkey);
         Assert.Equal(6, settings.CandidateCount);
-        Assert.Equal(540, settings.PadWidth);
+        Assert.Equal(480, settings.PadWidth);
         Assert.Equal(360, settings.PadHeight);
         Assert.Equal(ThemeMode.Auto, settings.Theme);
         Assert.Equal(IconTone.Default, settings.IconTone);
