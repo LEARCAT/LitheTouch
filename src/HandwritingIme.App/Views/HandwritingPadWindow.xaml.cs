@@ -34,12 +34,10 @@ public partial class HandwritingPadWindow : Window
     private int _lastCursorY;
     private double _dragScale = 1;
     private bool _dragHwndCaptured;
-    // 触摸拖动面板：触摸没有 Win32 鼠标捕获也没有系统光标位移，独立于鼠标拖动路径，
-    // 用触点的屏幕坐标计算位移（触点相对窗口的坐标会随窗口移动而抵消）。
+    // 触摸拖动面板：窗口位移与鼠标一样以系统指针的绝对屏幕坐标为来源
+    // （触点相对窗口坐标会随窗口移动而漂移，只用于起手判定与相对回退，见 TouchDragState）。
     private int _touchDragId = -1;
-    private int _touchRawId = -1;
-    private readonly TouchRawTracker _touchRaw = new();
-    private ScreenDragState _touchDrag;
+    private TouchDragState _touchDrag;
     private bool _prewarming;
     private UIElement? _touchDragCapture;
     private bool _syncingSize;
@@ -453,18 +451,10 @@ public partial class HandwritingPadWindow : Window
         var handle = WindowInterop.GetHandle(this);
         _source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         _source?.AddHook(WndProc);
-        // 在 WPF 输入处理之前截获 WM_TOUCH，触摸拖动始终拿到原始屏幕坐标。
-        _touchRaw.Attach(handle);
 
         // 必须等 HWND 创建后追加扩展样式。
         WindowInterop.ApplyNonActivatingStyles(this);
         SyncWindowSize();
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        _touchRaw.Detach();
-        base.OnClosed(e);
     }
 
     /// <summary>切换键盘面（尤其进入符号面板）后强制整块重绘一次，避免 Win7 分层窗口首帧残留分块伪影。</summary>
@@ -476,12 +466,6 @@ public partial class HandwritingPadWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // 子类化失败时退回消息钩子读取；成功时由子类化过程在 WPF 之前记录。
-        if (!_touchRaw.Subclassed)
-        {
-            _touchRaw.TryHandleMessage(msg, wParam, lParam);
-        }
-
         if (msg == NativeMethods.WmMouseActivate)
         {
             // 鼠标点击不激活窗口。
@@ -632,9 +616,9 @@ public partial class HandwritingPadWindow : Window
         if (_touchDragId != -1 && e.TouchDevice.Id == _touchDragId)
         {
             e.Handled = true;
-            if (_touchDrag.Moved && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
+            if (_touchDrag.Moved)
             {
-                ApplyTouchDragPoint(finalX, finalY);
+                FinishTouchDrag(e);
             }
 
             EndTouchDrag();
@@ -781,9 +765,9 @@ public partial class HandwritingPadWindow : Window
             return;
         }
 
-        _touchRawId = TouchPointResolver.ResolveBegin(_touchRaw, e, this, out var originX, out var originY);
+        var rel = e.GetTouchPoint(this).Position;
         _touchDragId = e.TouchDevice.Id;
-        _touchDrag.Begin(originX, originY, Left, Top);
+        _touchDrag.Begin(rel.X, rel.Y);
 
         _touchDragCapture = sender as UIElement;
         _touchDragCapture?.CaptureTouch(e.TouchDevice);
@@ -791,20 +775,23 @@ public partial class HandwritingPadWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>触摸拖动：窗口位移按系统指针计算（与鼠标同一绝对坐标来源），相对坐标只用于起手判定与回退。</summary>
     private void ApplyTouchDragDelta(TouchEventArgs e)
     {
-        if (!TouchPointResolver.TryResolve(_touchRaw, _touchRawId, e, this, out var currentX, out var currentY))
+        var rel = e.GetTouchPoint(this).Position;
+        // 起手 6 DIP 内视为手指抖动，不移动窗口。
+        if (_touchDrag.TryMove(rel.X, rel.Y, Left, Top, 6, out var left, out var top))
         {
-            return;
+            Left = left;
+            Top = top;
         }
-
-        ApplyTouchDragPoint(currentX, currentY);
     }
 
-    private void ApplyTouchDragPoint(double currentX, double currentY)
+    /// <summary>抬手收尾：补上最后一帧位移，避免最后一次移动丢帧停在半路。</summary>
+    private void FinishTouchDrag(TouchEventArgs e)
     {
-        // 起手 6 DIP 内视为手指抖动，不移动窗口。
-        if (_touchDrag.TryMove(currentX, currentY, 6, out var left, out var top))
+        var rel = e.GetTouchPoint(this).Position;
+        if (_touchDrag.TryFinish(rel.X, rel.Y, Left, Top, out var left, out var top))
         {
             Left = left;
             Top = top;
@@ -819,7 +806,6 @@ public partial class HandwritingPadWindow : Window
         }
 
         _touchDragId = -1;
-        _touchRawId = -1;
         _touchDrag.Reset();
         _touchDragCapture = null;
     }
