@@ -10,17 +10,12 @@ internal static class NativeMethods
 {
     // ---------- 常量 ----------
     public const int GwlExStyle = -20;
-    public const int GwlWndProc = -4;
 
     public const int WsExTopmost = 0x00000008;
     public const int WsExToolWindow = 0x00000080;
     public const int WsExNoActivate = 0x08000000;
 
     public const int WmCaptureChanged = 0x0008;
-    // WM_TOUCH：触摸原始消息，通知含屏幕物理坐标（百分之一像素）。
-    // WPF 触摸事件里的相对窗口坐标会随窗口移动而漂移，拖动必须用这里的屏幕坐标。
-    public const int WmTouch = 0x0240;
-    public const int TouchEventFlagUp = 0x0004;
     public const int WmMouseMove = 0x0200;
     public const int WmLButtonUp = 0x0202;
     public const int WmHotkey = 0x0312;
@@ -232,28 +227,6 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool ReleaseCapture();
 
-    [StructLayout(LayoutKind.Sequential)]
-    public struct TouchInput
-    {
-        public int X;
-        public int Y;
-        public IntPtr HSource;
-        public int DwID;
-        public int DwFlags;
-        public int DwMask;
-        public int DwTime;
-        public IntPtr DwExtraInfo;
-        public int CxContact;
-        public int CyContact;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool GetTouchInputInfo(
-        IntPtr hTouchInput,
-        int cInputs,
-        [Out] TouchInput[] pInputs,
-        int cbSize);
-
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT point);
 
@@ -289,23 +262,6 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    /// <summary>窗口过程委托：用于在 WPF 处理之前截获 WM_TOUCH 原始触点坐标。</summary>
-    public delegate IntPtr WindowProc(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
-    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
-    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-
-    public static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
-        => IntPtr.Size == 8
-            ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong)
-            : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
-
-    [DllImport("user32.dll", EntryPoint = "CallWindowProcW")]
-    public static extern IntPtr CallWindowProc(IntPtr lpPrevWndFunc, IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
