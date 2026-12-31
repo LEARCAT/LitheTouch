@@ -36,15 +36,13 @@ public partial class FloatingBallWindow : Window
     private bool _dragging;
     private bool _moved;
     private bool _dragHwndCaptured;
-    // 触摸拖动 / 轻点走独立状态：触摸不会产生 Win32 鼠标捕获与光标位移，
-    // 不能复用 SetCapture + GetCursorPos 的鼠标路径。
+    // 触摸拖动 / 轻点走独立状态：触摸不会产生 Win32 鼠标捕获，
+    // 窗口位移统一按系统指针（与鼠标同一绝对坐标来源）计算，见 TouchDragState。
     private bool _touchDragging;
     private bool _touchLongPressed;
     private int _touchDragId = -1;
-    private int _touchRawId = -1;
-    private readonly TouchRawTracker _touchRaw = new();
     private readonly DispatcherTimer _touchLongPressTimer;
-    private ScreenDragState _touchDrag;
+    private TouchDragState _touchDrag;
     private double _dragOriginScreenX;
     private double _dragOriginScreenY;
     private double _dragScale = 1;
@@ -96,24 +94,10 @@ public partial class FloatingBallWindow : Window
         var handle = WindowInterop.GetHandle(this);
         var source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         source?.AddHook(WndProc);
-        // 在 WPF 输入处理之前截获 WM_TOUCH，触摸拖动始终拿到原始屏幕坐标。
-        _touchRaw.Attach(handle);
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        _touchRaw.Detach();
-        base.OnClosed(e);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // 子类化失败时退回消息钩子读取；成功时由子类化过程在 WPF 之前记录。
-        if (!_touchRaw.Subclassed)
-        {
-            _touchRaw.TryHandleMessage(msg, wParam, lParam);
-        }
-
         if (msg == NativeMethods.WmMouseActivate)
         {
             handled = true;
@@ -422,13 +406,13 @@ public partial class FloatingBallWindow : Window
             EndBallDrag();
         }
 
-        // 触摸点相对窗口的坐标会随窗口被拖动而反向偏移，必须优先用 WM_TOUCH 里的
-        // 屏幕物理坐标；拿不到原始坐标时（例如被系统手势转换的触点）才回落到 PointToScreen。
-        _touchRawId = TouchPointResolver.ResolveBegin(_touchRaw, e, this, out var originX, out var originY);
+        // 触摸点只用于起手判定与相对回退；窗口位移按系统指针计算，
+        // 不再用「相对窗口坐标 + PointToScreen」反推屏幕位置（窗口移动会让它产生正反馈）。
+        var rel = e.GetTouchPoint(this).Position;
         _touchDragging = true;
         _touchLongPressed = false;
         _touchDragId = e.TouchDevice.Id;
-        _touchDrag.Begin(originX, originY, Left, Top);
+        _touchDrag.Begin(rel.X, rel.Y);
         BallRoot.CaptureTouch(e.TouchDevice);
         StartTouchLongPressTimer();
         // 处理 TouchDown 可阻止 WPF 再提升为鼠标事件，避免与鼠标路径重复触发。
@@ -443,12 +427,7 @@ public partial class FloatingBallWindow : Window
             return;
         }
 
-        // 原始触点已抬起（TouchUp 被系统手势吞掉）：不要误弹菜单。
-        if (_touchRawId >= 0 && _touchRaw.LatestId < 0)
-        {
-            return;
-        }
-
+        // 手指移动超过阈值时 TouchDragState.Moved 会置位，拖动手势不再算长按。
         // 长按不移动：弹出右键菜单，松手不再当作单击打开手写板。
         _touchLongPressed = true;
         ShowBallContextMenu(useMousePoint: false);
@@ -475,14 +454,10 @@ public partial class FloatingBallWindow : Window
             return;
         }
 
-        if (!TouchPointResolver.TryResolve(_touchRaw, _touchRawId, e, this, out var currentX, out var currentY))
-        {
-            return;
-        }
-
+        var rel = e.GetTouchPoint(this).Position;
         var wasMoved = _touchDrag.Moved;
         // 手指轻点会有 1~5 DIP 抖动：阈值放宽到 8，避免轻点被误判成拖动。
-        if (!_touchDrag.TryMove(currentX, currentY, 8, out var left, out var top))
+        if (!_touchDrag.TryMove(rel.X, rel.Y, Left, Top, 8, out var left, out var top))
         {
             return;
         }
@@ -506,10 +481,11 @@ public partial class FloatingBallWindow : Window
         e.Handled = true;
         var wasMoved = _touchDrag.Moved;
         var wasLongPressed = _touchLongPressed;
-        if (wasMoved && !wasLongPressed && !_locked && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
+        if (wasMoved && !wasLongPressed && !_locked)
         {
-            // 抬起那一帧的触点坐标也用于最终定位，避免最后一次移动丢帧停在半路。
-            if (_touchDrag.TryMove(finalX, finalY, 0, out var finalLeft, out var finalTop))
+            // 抬起时补上最后一帧位移，避免最后一次移动丢帧停在半路。
+            var rel = e.GetTouchPoint(this).Position;
+            if (_touchDrag.TryFinish(rel.X, rel.Y, Left, Top, out var finalLeft, out var finalTop))
             {
                 Left = finalLeft;
                 Top = finalTop;
@@ -537,7 +513,6 @@ public partial class FloatingBallWindow : Window
         _touchDragging = false;
         _touchLongPressed = false;
         _touchDragId = -1;
-        _touchRawId = -1;
         _touchDrag.Reset();
     }
 
