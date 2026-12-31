@@ -19,6 +19,9 @@ internal static class ErrorLog
     private static readonly Queue<string> Pending = new();
     private static bool _writing;
     private static bool _stopped;
+    // 仅由 WriteLoop 线程访问：目录建过一次后不再每批日志重复 CreateDirectory；
+    // 写入失败（例如目录被外部删除）时复位，下一批重新创建。
+    private static bool _directoryReady;
 
     public static string DirectoryPath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -139,12 +142,18 @@ internal static class ErrorLog
 
             try
             {
-                Directory.CreateDirectory(DirectoryPath);
+                if (!_directoryReady)
+                {
+                    Directory.CreateDirectory(DirectoryPath);
+                    _directoryReady = true;
+                }
+
                 File.AppendAllText(FilePath, batch, Encoding.UTF8);
             }
             catch (Exception)
             {
-                // 磁盘满 / 无权限 / 路径被占用：放弃写日志。
+                // 磁盘满 / 无权限 / 路径被占用：放弃写日志，下次重新确认目录。
+                _directoryReady = false;
             }
             finally
             {
