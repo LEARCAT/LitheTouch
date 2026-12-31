@@ -32,16 +32,23 @@ internal sealed class TokenTrie
         public int Next;
     }
 
-    private readonly List<Node> _nodes = new() { new Node { FirstChild = NoNode, NextSibling = NoNode, EntryHead = NoEntry } };
-    private readonly List<Entry> _entries = new();
     private readonly Dictionary<int, Dictionary<int, int>> _childMaps = new();
+    private Node[] _nodes = new Node[16];
+    private int _nodeCount = 1;
+    private Entry[] _entries = new Entry[16];
+    private int _entryCount;
     private int[] _addPath = new int[64];
     [ThreadStatic]
     private static PriorityQueue<HeapItem, int>? _collectQueue;
 
-    public int NodeCount => _nodes.Count;
+    public TokenTrie()
+    {
+        _nodes[0] = new Node { FirstChild = NoNode, NextSibling = NoNode, EntryHead = NoEntry };
+    }
 
-    public int EntryCount => _entries.Count;
+    public int NodeCount => _nodeCount;
+
+    public int EntryCount => _entryCount;
 
     public int Root => 0;
 
@@ -60,29 +67,34 @@ internal sealed class TokenTrie
             var child = FindChild(node, key);
             if (child < 0)
             {
-                child = _nodes.Count;
-                var newNode = new Node
+                // 数组直接按下标读写，避免 List<Node> 每次索引都复制 24 字节结构体。
+                if (_nodeCount == _nodes.Length)
+                {
+                    Array.Resize(ref _nodes, _nodes.Length * 2);
+                }
+
+                child = _nodeCount++;
+                var parentFirst = _nodes[node].FirstChild;
+                var childCount = _nodes[node].ChildCount + 1;
+                _nodes[child] = new Node
                 {
                     FirstChild = NoNode,
-                    NextSibling = _nodes[node].FirstChild,
+                    NextSibling = parentFirst,
                     Key = key,
                     EntryHead = NoEntry,
                     MaxFrequency = frequency,
                 };
+                _nodes[node].FirstChild = child;
+                _nodes[node].ChildCount = childCount;
 
-                var parent = _nodes[node];
-                parent.FirstChild = child;
-                parent.ChildCount++;
-                _nodes[node] = parent;
-                _nodes.Add(newNode);
-
-                if (parent.ChildCount == IndexThreshold)
+                if (childCount == IndexThreshold)
                 {
                     BuildChildMap(node);
                 }
-                else if (_childMaps.TryGetValue(node, out var map))
+                else if (childCount > IndexThreshold)
                 {
-                    map[key] = child;
+                    // 到达阈值时已建索引，之后只需更新；不再每个节点都探测一次字典。
+                    _childMaps[node][key] = child;
                 }
             }
 
@@ -96,25 +108,29 @@ internal sealed class TokenTrie
             UpdateMaxFrequency(_addPath[depth], frequency);
         }
 
-        var entryIndex = _entries.Count;
-        _entries.Add(new Entry
+        if (_entryCount == _entries.Length)
+        {
+            Array.Resize(ref _entries, _entries.Length * 2);
+        }
+
+        var entryIndex = _entryCount++;
+        _entries[entryIndex] = new Entry
         {
             WordId = wordId,
             Frequency = frequency,
             Next = _nodes[node].EntryHead,
-        });
-
-        var terminal = _nodes[node];
-        terminal.EntryHead = entryIndex;
-        _nodes[node] = terminal;
+        };
+        _nodes[node].EntryHead = entryIndex;
         return node;
     }
 
     public int FindChild(int node, int key)
     {
-        if (_childMaps.TryGetValue(node, out var map))
+        // 只有子节点数量达到阈值时才建过哈希索引，用 ChildCount 判断即可，
+        // 避免每次查询都对绝大多数无索引节点做一次 _childMaps 字典探测。
+        if (_nodes[node].ChildCount >= IndexThreshold)
         {
-            return map.TryGetValue(key, out var mapped) ? mapped : -1;
+            return _childMaps[node].TryGetValue(key, out var mapped) ? mapped : -1;
         }
 
         for (var child = _nodes[node].FirstChild; child != NoNode; child = _nodes[child].NextSibling)
@@ -212,9 +228,7 @@ internal sealed class TokenTrie
             return;
         }
 
-        var value = _nodes[node];
-        value.MaxFrequency = frequency;
-        _nodes[node] = value;
+        _nodes[node].MaxFrequency = frequency;
     }
 
     private readonly record struct HeapItem(bool IsNode, int Id, int Frequency, bool Direct);
