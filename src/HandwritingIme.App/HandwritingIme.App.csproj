@@ -71,6 +71,11 @@
     <None Remove="Assets\app.ico" />
     <EmbeddedResource Include="Assets\app.ico" LogicalName="HandwritingIme.Assets.app.ico" />
 
+    <!-- 表情 / 交通工具符号字形：Win7 系统字体缺少 emoji 字形，内嵌 Noto Emoji（SIL OFL 1.1），
+         连同许可文本一起打包为 WPF 资源字体。 -->
+    <Resource Include="Assets\Fonts\NotoEmoji-Regular.ttf" />
+    <Resource Include="Assets\Fonts\OFL.txt" />
+
     <!-- 轻格分窗 11 种主题色的悬浮球 PNG（WPF Image 资源）与托盘 ICO（原生 HICON）。 -->
     <Resource Include="Assets\qrcode-xianyu.png" />
     <Resource Include="Assets\keycaps\lotuspink.png" />
