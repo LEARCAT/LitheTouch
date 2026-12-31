@@ -14,6 +14,7 @@
         Topmost="True"
         WindowStartupLocation="Manual"
         Focusable="False"
+        Stylus.IsPressAndHoldEnabled="False"
         UseLayoutRounding="True">
 
     <Grid x:Name="BallRoot"
@@ -24,6 +25,9 @@
           MouseMove="OnBallMouseMove"
           MouseLeftButtonUp="OnBallMouseUp"
           MouseRightButtonUp="OnBallRightButtonUp"
+          TouchDown="OnBallTouchDown"
+          TouchMove="OnBallTouchMove"
+          TouchUp="OnBallTouchUp"
           ToolTip="单击打开手写板 · 拖动移动 · 右键更多">
 
         <Border x:Name="BallBorder"
