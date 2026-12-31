@@ -141,4 +141,69 @@ public class UpdateCatalogTests
     {
         Assert.Equal(expected, UpdateCatalog.ExtractChecksum(text));
     }
+
+    [Theory]
+    [InlineData("轻格手写 v0.1.15\n<!-- lithetouch:force-update -->\n- 重要修复", true)]
+    [InlineData("轻格手写 v0.1.15\n- 强制更新：是", true)]
+    [InlineData("轻格手写 v0.1.15\nforce-update: true", true)]
+    [InlineData("轻格手写 v0.1.15\n- 强制更新：否", false)]
+    [InlineData("轻格手写 v0.1.15\n- 修复更新提示", false)]
+    public void IsForcedUpdate_reads_release_marker(string notes, bool expected)
+    {
+        Assert.Equal(expected, UpdateCatalog.IsForcedUpdate(notes));
+    }
+
+    [Fact]
+    public void ParseReleaseResponse_marks_forced_from_notes()
+    {
+        var json = """{"tag_name":"v0.1.15","body":"<!-- lithetouch:force-update -->\n- 关键修复","assets":[]}""";
+        var release = UpdateCatalog.ParseReleaseResponse(json, gitee: false);
+        Assert.NotNull(release);
+        Assert.True(release!.IsForced);
+        Assert.Contains("自动下载安装", UpdateCatalog.FormatHint(release, isForced: true));
+    }
+
+    [Fact]
+    public void EvaluateFromList_auto_forces_older_versions_even_after_newer_normal_release()
+    {
+        var forced = new UpdateRelease("0.1.15", "https://gitee/setup.exe", null,
+            "<!-- lithetouch:force-update -->", IsForced: true);
+        var normal = new UpdateRelease("0.1.16", "https://github/setup.exe", null, "- 常规更新");
+        var gitee = new[] { forced };
+        var github = new[] { normal };
+
+        // 0.1.14 低于强制版本 0.1.15：必须判为强制更新，目标取最高版本 0.1.16。
+        var old = UpdateCatalog.EvaluateFromList("0.1.14", gitee, github);
+        Assert.Equal(UpdateCheckStatus.NewVersion, old.Status);
+        Assert.True(old.IsForced);
+        Assert.Equal("0.1.16", old.Release!.Version);
+        Assert.Contains("强制更新", old.Message);
+
+        // 已是或高于强制版本：不再强制。
+        var atForced = UpdateCatalog.EvaluateFromList("0.1.15", gitee, github);
+        Assert.Equal(UpdateCheckStatus.NewVersion, atForced.Status);
+        Assert.False(atForced.IsForced);
+
+        var latest = UpdateCatalog.EvaluateFromList("0.1.16", gitee, github);
+        Assert.Equal(UpdateCheckStatus.UpToDate, latest.Status);
+        Assert.False(latest.IsForced);
+    }
+
+    [Fact]
+    public void ParseReleaseList_reads_recent_releases_from_both_hosts()
+    {
+        var json = """
+        [
+          {"tag_name":"v0.1.16","body":"- 常规更新","assets":[]},
+          {"tag_name":"v0.1.15","body":"<!-- lithetouch:force-update -->","assets":[]}
+        ]
+        """;
+        var releases = UpdateCatalog.ParseReleaseList(json, gitee: false);
+        Assert.Equal(2, releases.Count);
+        Assert.Equal("0.1.16", releases[0].Version);
+        Assert.False(releases[0].IsForced);
+        Assert.True(releases[1].IsForced);
+        Assert.NotNull(UpdateCatalog.FindForcedUpdate("0.1.14", releases));
+        Assert.Null(UpdateCatalog.FindForcedUpdate("0.1.15", releases));
+    }
 }
