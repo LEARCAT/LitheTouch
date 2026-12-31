@@ -33,6 +33,16 @@ public partial class HandwritingPadWindow : Window
     private int _lastCursorY;
     private double _dragScale = 1;
     private bool _dragHwndCaptured;
+    // 触摸拖动面板：触摸没有 Win32 鼠标捕获也没有系统光标位移，独立于鼠标拖动路径，
+    // 用触点的屏幕坐标计算位移（触点相对窗口的坐标会随窗口移动而抵消）。
+    private int _touchDragId = -1;
+    private double _touchDragOriginX;
+    private double _touchDragOriginY;
+    private double _touchDragLeft;
+    private double _touchDragTop;
+    private double _touchDragScale = 1;
+    private bool _touchDragMoved;
+    private UIElement? _touchDragCapture;
     private bool _syncingSize;
     private bool _resizingPanel;
 
@@ -527,6 +537,22 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnWindowTouchUp(object sender, TouchEventArgs e)
     {
+        // 触摸拖动面板：结束拖动并复位触摸状态，不当作按钮轻点。
+        if (_touchDragId != -1 && e.TouchDevice.Id == _touchDragId)
+        {
+            e.Handled = true;
+            EndTouchDrag();
+            if (e.TouchDevice.Id == _activeTouchId)
+            {
+                _activeTouchId = -1;
+                _activeTouchButton = null;
+                ReleasePressVisual(null, _activeTouchAt, ensureVisible: false);
+                (Application.Current as App)?.EndPadInteraction();
+            }
+
+            return;
+        }
+
         if (e.TouchDevice.Id != _activeTouchId)
         {
             return;
@@ -561,6 +587,91 @@ public partial class HandwritingPadWindow : Window
         }
 
         InvokeButtonClick(button);
+    }
+
+    /// <summary>触摸拖动面板：按触点屏幕位移更新窗口位置。</summary>
+    private void OnWindowTouchMove(object sender, TouchEventArgs e)
+    {
+        if (_touchDragId == -1 || e.TouchDevice.Id != _touchDragId)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        ApplyTouchDragDelta(e);
+    }
+
+    private void OnPanelTouchDown(object sender, TouchEventArgs e)
+        => TryBeginTouchDrag(sender, e, requireBlankSurface: true);
+
+    private void OnDragHandleTouchDown(object sender, TouchEventArgs e)
+        => TryBeginTouchDrag(sender, e, requireBlankSurface: false);
+
+    private void TryBeginTouchDrag(object sender, TouchEventArgs e, bool requireBlankSurface)
+    {
+        if (e.Handled || _touchDragId != -1)
+        {
+            return;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        // 按钮 / 候选格等交互控件由窗口级轻点处理，不拖动面板。
+        if (FindButtonAncestor(source) is not null)
+        {
+            return;
+        }
+
+        // 面板空白处可拖，但不抢画布 / 滚动区 / 缩放把手的触摸。
+        if (requireBlankSurface && (source is null || IsInsideInteractiveControl(source)))
+        {
+            return;
+        }
+
+        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        _touchDragId = e.TouchDevice.Id;
+        _touchDragMoved = false;
+        _touchDragOriginX = point.X;
+        _touchDragOriginY = point.Y;
+        _touchDragLeft = Left;
+        _touchDragTop = Top;
+        _touchDragScale = WindowInterop.GetScaleFactorAt((int)point.X, (int)point.Y);
+        if (_touchDragScale <= 0)
+        {
+            _touchDragScale = 1;
+        }
+
+        _touchDragCapture = sender as UIElement;
+        _touchDragCapture?.CaptureTouch(e.TouchDevice);
+        // 处理 TouchDown 可阻止 WPF 再提升为鼠标事件，避免触摸走进 Win32 鼠标拖动路径。
+        e.Handled = true;
+    }
+
+    private void ApplyTouchDragDelta(TouchEventArgs e)
+    {
+        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        var dx = (point.X - _touchDragOriginX) / _touchDragScale;
+        var dy = (point.Y - _touchDragOriginY) / _touchDragScale;
+        // 起手 6 DIP 内视为手指抖动，不移动窗口。
+        if (!_touchDragMoved && Math.Abs(dx) + Math.Abs(dy) < 6)
+        {
+            return;
+        }
+
+        _touchDragMoved = true;
+        Left = _touchDragLeft + dx;
+        Top = _touchDragTop + dy;
+    }
+
+    private void EndTouchDrag()
+    {
+        if (_touchDragId == -1)
+        {
+            return;
+        }
+
+        _touchDragId = -1;
+        _touchDragMoved = false;
+        _touchDragCapture = null;
     }
 
     /// <summary>触摸按下时给按钮设按下态，驱动键帽按下反馈（Win8+ 下沉动画 / Win7 即时加深色）。</summary>
@@ -795,6 +906,7 @@ public partial class HandwritingPadWindow : Window
                 case System.Windows.Controls.Primitives.ButtonBase:
                 case Thumb:
                 case System.Windows.Controls.Primitives.ScrollBar:
+                case System.Windows.Controls.ScrollViewer:
                 case Controls.StrokeCanvas:
                 case System.Windows.Controls.TextBox:
                 case System.Windows.Controls.Slider:
