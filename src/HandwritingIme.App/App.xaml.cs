@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -303,6 +303,10 @@ public partial class App : Application
             _settingsService.Save(_settings);
             // 右键菜单改「自动弹出 / 点击外部收起」后立即生效，不必重开设置。
             UpdateFocusWatcher();
+            if (_settings.AutoPopupOnEditText)
+            {
+                StartInputRegionWarmup();
+            }
         };
         _padViewModel.DiagnosticLog = ErrorLog.AppendLine;
 
@@ -330,6 +334,16 @@ public partial class App : Application
 
         FlushStartupWarnings();
 
+        try
+        {
+            var sinceProcessStart = (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+            ErrorLog.AppendLine($"[启动] 初始化完成，自进程启动 {sinceProcessStart}ms");
+        }
+        catch (Exception)
+        {
+            // 仅诊断日志，取不到启动时间不影响运行。
+        }
+
         _ = CheckRecognizerAsync();
         _ = CheckSpeechAsync();
         LoadInputDataAsync();
@@ -347,6 +361,7 @@ public partial class App : Application
         var pad = new HandwritingPadWindow(_padViewModel);
         pad.SourceInitialized += (_, _) => _commitService.PadHandle = WindowInterop.GetHandle(pad);
         _pad = pad;
+        var constructMs = sw.ElapsedMilliseconds;
 
         // 预创建原生窗口句柄（对齐多文：弹板窗口常驻、弹板只 ShowWindow）。
         // WPF 窗口的 HWND 默认延迟到第一次 Show() 才创建，注册窗口类 + DWM 关联 +
@@ -356,7 +371,7 @@ public partial class App : Application
         try
         {
             _ = new System.Windows.Interop.WindowInteropHelper(pad).EnsureHandle();
-            ErrorLog.AppendLine($"[预热] 手写板 HWND 预创建成功，耗时 {sw.ElapsedMilliseconds}ms，handle={WindowInterop.GetHandle(pad)}");
+            ErrorLog.AppendLine($"[预热] 手写板 HWND 预创建成功（窗口构建 {constructMs}ms，句柄 {sw.ElapsedMilliseconds - constructMs}ms），handle={WindowInterop.GetHandle(pad)}");
         }
         catch (Exception ex)
         {
@@ -365,6 +380,8 @@ public partial class App : Application
 
         // 可视树离屏预热：首次 Show 的布局 / 分层窗口首次合成约 130~170ms，空闲时先做掉，
         // 用户点悬浮球/热键弹板时只 ShowWindow，避免"点了要等一下才出来"。
+        // 用 Normal 优先级而不是 ApplicationIdle：排队在首帧 Render 之前执行，
+        // 这段 100ms 级开销发生在悬浮球真正显示出来之前，用户看到球后不会再卡一下。
         Dispatcher.BeginInvoke(new Action(() =>
         {
             if (_pad is null || _padVisible || _pad.IsVisible)
@@ -375,8 +392,10 @@ public partial class App : Application
             var prewarm = Stopwatch.StartNew();
             _pad.PrewarmVisual();
             ErrorLog.AppendLine($"[预热] 手写板可视树离屏预热完成，耗时 {prewarm.ElapsedMilliseconds}ms");
-        }), DispatcherPriority.ApplicationIdle);
+        }), DispatcherPriority.Normal);
     }
+
+
 
     private void CreateKeyboardHook()
     {
@@ -501,9 +520,16 @@ public partial class App : Application
     /// <summary>执行一个启动步骤；失败时只记录降级原因，不中断启动。</summary>
     private bool TryStartupStep(string step, Action action)
     {
+        var sw = Stopwatch.StartNew();
         try
         {
             action();
+            // 只记录明显拖慢启动的步骤，日志保持轻量；用于定位「启动后头几秒发涩」。
+            if (sw.ElapsedMilliseconds >= 25)
+            {
+                ErrorLog.AppendLine($"[启动] {step} 耗时 {sw.ElapsedMilliseconds}ms");
+            }
+
             return true;
         }
         catch (Exception ex)
@@ -589,7 +615,17 @@ public partial class App : Application
         Safe("释放托盘", () => _tray?.Dispose());
         Safe("释放单实例锁", () =>
         {
-            _singleInstanceMutex?.ReleaseMutex();
+            try
+            {
+                _singleInstanceMutex?.ReleaseMutex();
+            }
+            catch (ApplicationException)
+            {
+                // 部分退出路径（例如更新助手触发的关闭）不在创建互斥体的线程上执行
+                // OnExit，ReleaseMutex 会抛「从不同步的代码块中调用」；进程退出本身
+                // 就会释放内核对象，这里只需继续 Dispose，不再往日志里写假异常。
+            }
+
             _singleInstanceMutex?.Dispose();
         });
 
@@ -773,7 +809,13 @@ public partial class App : Application
         // 窗口消息之前，表现为悬浮球 / 手写板拖不动、单击无反应）。延迟一小段时间再兜底。
         hook.LeftButtonUp += (_, _) => ScheduleGlobalLeftUpReset();
         hook.Moved += OnMouseMoved;
-        StartInputRegionWarmup();
+        // 输入区域预热只服务于「点击输入框自动弹出」：关闭该功能的用户不需要
+        // 后台线程每 3 秒对光标所在窗口做一次 UIA 查询（Chromium 上单次可达 1 秒，
+        // 会连带拖慢前台应用的界面响应）。
+        if (_settings.AutoPopupOnEditText)
+        {
+            StartInputRegionWarmup();
+        }
         if (!hook.Start())
         {
             ErrorLog.AppendLine($"鼠标点击钩子安装失败（Win32Error={hook.LastError}），点击输入框自动弹出不可用");
@@ -2048,6 +2090,17 @@ public partial class App : Application
             // UIAutomation 的 FromPoint 在 STA 线程上调用（线程模型在下方 SetApartmentState 设置）。
             while (!_warmupQueue.IsCompleted)
             {
+                // 自动弹出关闭时彻底静默：只排空队列，不做 FromPoint、不占 UIA / CPU。
+                if (!_settings.AutoPopupOnEditText)
+                {
+                    while (_warmupQueue.TryTake(out _, 0))
+                    {
+                    }
+
+                    _warmupQueue.TryTake(out _, 1000);
+                    continue;
+                }
+
                 // 鼠标移动事件入队（120ms 节流，点击前的实时预热不受影响）；
                 // 队列空时用低频心跳保底，覆盖「鼠标静止但焦点切换了输入框」。
                 // 缓存 TTL 为 30 秒，1 秒心跳只会让 Chromium 上 380ms~1.2s 的
@@ -2350,6 +2403,10 @@ public partial class App : Application
         _settingsService.Save(_settings);
         UpdateKeyboardHook();
         UpdateFocusWatcher();
+        if (enabled)
+        {
+            StartInputRegionWarmup();
+        }
     }
 
     private void SetHideOnFocusLeave(bool enabled)
@@ -2812,6 +2869,11 @@ public partial class App : Application
         _tray?.SetTrayVisible(_settings.ShowTrayIcon);
         UpdateKeyboardHook();
         UpdateFocusWatcher();
+        if (_settings.AutoPopupOnEditText)
+        {
+            StartInputRegionWarmup();
+        }
+
         _tray?.SetIdleHideEnabled(_settings.IdleHideFloatingBall);
         ConfigureBallIdleTimer();
 
@@ -3035,31 +3097,41 @@ public partial class App : Application
         }
     }
 
-    /// <summary>后台加载词库（约 2–3 秒），不阻塞托盘与悬浮板创建。</summary>
+    /// <summary>
+    /// 后台加载词库（约 1.5 秒），不阻塞托盘与悬浮板创建。
+    /// 放在独立的后台线程上按「拼音 → 笔画 → 英文」顺序加载，并降到 BelowNormal 优先级：
+    /// 拼音词库本身就占九成耗时（实测三份并行只比顺序快约 70ms），三线程同时满载会
+    /// 与 UI 线程 / 全局低级钩子抢 CPU，低配机器上表现为启动后头几秒拖动发涩、输入卡顿；
+    /// BelowNormal 让 UI 始终优先调度，GC 压力也更平缓。
+    /// </summary>
     private void LoadInputDataAsync()
     {
-        _ = Task.Run(async () =>
+        var loader = new Thread(() =>
         {
             try
             {
-                // 三份内置词库互不依赖，并行加载把就绪耗时从「三者之和」压到「最慢的一份」，
-                // 同时减少启动瞬间对 UI 线程的 CPU 争用。
+                // 先让悬浮球完成首帧绘制、给用户最初的操作让路，再开始后台解析。
+                Thread.Sleep(300);
                 var sw = Stopwatch.StartNew();
-                var pinyinTask = Task.Run(() => PinyinLexicon.Instance);
-                var strokeTask = Task.Run(() => StrokeEngine.Instance);
-                var englishTask = Task.Run(() => EnglishLexicon.Instance);
-                await Task.WhenAll(pinyinTask, strokeTask, englishTask).ConfigureAwait(false);
+                var pinyin = PinyinLexicon.Instance;
+                var stroke = StrokeEngine.Instance;
+                var english = EnglishLexicon.Instance;
                 sw.Stop();
-                ErrorLog.AppendLine($"[词库] 并行加载完成，耗时 {sw.ElapsedMilliseconds}ms");
-                PostToUi(() => _padViewModel.SetInputEngines(
-                    pinyinTask.Result, strokeTask.Result, englishTask.Result));
+                ErrorLog.AppendLine($"[词库] 后台加载完成，耗时 {sw.ElapsedMilliseconds}ms");
+                PostToUiAsync(() => _padViewModel.SetInputEngines(pinyin, stroke, english));
             }
             catch (Exception ex)
             {
                 CrashHandler.Report("加载输入词库失败", ex, showWindow: false);
-                PostToUi(() => _padViewModel.SetStatus($"输入词库加载失败：{ex.Message}"));
+                PostToUiAsync(() => _padViewModel.SetStatus($"输入词库加载失败：{ex.Message}"));
             }
-        });
+        })
+        {
+            IsBackground = true,
+            Priority = ThreadPriority.BelowNormal,
+            Name = "LitheTouch.LexiconLoader",
+        };
+        loader.Start();
     }
 
     private void PostToUi(Action action)
@@ -3072,6 +3144,24 @@ public partial class App : Application
             }
 
             Dispatcher.Invoke(action);
+        }
+        catch (Exception)
+        {
+            // 退出过程中 UI 线程可能已经关闭，忽略即可。
+        }
+    }
+
+    /// <summary>非阻塞版 PostToUi：后台线程不必等 UI 线程处理完再继续。</summary>
+    private void PostToUiAsync(Action action)
+    {
+        try
+        {
+            if (Dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, action);
         }
         catch (Exception)
         {
