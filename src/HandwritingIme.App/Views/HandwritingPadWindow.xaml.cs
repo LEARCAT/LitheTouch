@@ -39,13 +39,8 @@ public partial class HandwritingPadWindow : Window
     private int _touchDragId = -1;
     private int _touchRawId = -1;
     private readonly TouchRawTracker _touchRaw = new();
+    private ScreenDragState _touchDrag;
     private bool _prewarming;
-    private double _touchDragOriginX;
-    private double _touchDragOriginY;
-    private double _touchDragLeft;
-    private double _touchDragTop;
-    private double _touchDragScale = 1;
-    private bool _touchDragMoved;
     private UIElement? _touchDragCapture;
     private bool _syncingSize;
     private bool _resizingPanel;
@@ -597,7 +592,7 @@ public partial class HandwritingPadWindow : Window
         if (_touchDragId != -1 && e.TouchDevice.Id == _touchDragId)
         {
             e.Handled = true;
-            if (_touchDragMoved && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
+            if (_touchDrag.Moved && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
             {
                 ApplyTouchDragPoint(finalX, finalY);
             }
@@ -688,25 +683,9 @@ public partial class HandwritingPadWindow : Window
             return;
         }
 
-        var rawId = _touchRaw.LatestId;
-        if (!_touchRaw.TryGetPoint(rawId, out var originX, out var originY))
-        {
-            var origin = PointToScreen(e.GetTouchPoint(this).Position);
-            originX = origin.X;
-            originY = origin.Y;
-        }
-        _touchRawId = rawId;
+        _touchRawId = TouchPointResolver.ResolveBegin(_touchRaw, e, this, out var originX, out var originY);
         _touchDragId = e.TouchDevice.Id;
-        _touchDragMoved = false;
-        _touchDragOriginX = originX;
-        _touchDragOriginY = originY;
-        _touchDragLeft = Left;
-        _touchDragTop = Top;
-        _touchDragScale = WindowInterop.GetScaleFactorAt((int)originX, (int)originY);
-        if (_touchDragScale <= 0)
-        {
-            _touchDragScale = 1;
-        }
+        _touchDrag.Begin(originX, originY, Left, Top);
 
         _touchDragCapture = sender as UIElement;
         _touchDragCapture?.CaptureTouch(e.TouchDevice);
@@ -716,13 +695,9 @@ public partial class HandwritingPadWindow : Window
 
     private void ApplyTouchDragDelta(TouchEventArgs e)
     {
-        double currentX;
-        double currentY;
-        if (!_touchRaw.TryGetPoint(_touchRawId, out currentX, out currentY))
+        if (!TouchPointResolver.TryResolve(_touchRaw, _touchRawId, e, this, out var currentX, out var currentY))
         {
-            var point = PointToScreen(e.GetTouchPoint(this).Position);
-            currentX = point.X;
-            currentY = point.Y;
+            return;
         }
 
         ApplyTouchDragPoint(currentX, currentY);
@@ -730,17 +705,12 @@ public partial class HandwritingPadWindow : Window
 
     private void ApplyTouchDragPoint(double currentX, double currentY)
     {
-        var dx = (currentX - _touchDragOriginX) / _touchDragScale;
-        var dy = (currentY - _touchDragOriginY) / _touchDragScale;
         // 起手 6 DIP 内视为手指抖动，不移动窗口。
-        if (!_touchDragMoved && Math.Abs(dx) + Math.Abs(dy) < 6)
+        if (_touchDrag.TryMove(currentX, currentY, 6, out var left, out var top))
         {
-            return;
+            Left = left;
+            Top = top;
         }
-
-        _touchDragMoved = true;
-        Left = _touchDragLeft + dx;
-        Top = _touchDragTop + dy;
     }
 
     private void EndTouchDrag()
@@ -752,7 +722,7 @@ public partial class HandwritingPadWindow : Window
 
         _touchDragId = -1;
         _touchRawId = -1;
-        _touchDragMoved = false;
+        _touchDrag.Reset();
         _touchDragCapture = null;
     }
 
