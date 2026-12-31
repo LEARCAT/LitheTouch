@@ -27,8 +27,7 @@
           MouseRightButtonUp="OnBallRightButtonUp"
           TouchDown="OnBallTouchDown"
           TouchMove="OnBallTouchMove"
-          TouchUp="OnBallTouchUp"
-          ToolTip="单击打开手写板 · 拖动移动 · 右键更多">
+          TouchUp="OnBallTouchUp">
 
         <Border x:Name="BallBorder"
                 Width="56"
