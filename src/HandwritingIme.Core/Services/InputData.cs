@@ -24,5 +24,5 @@ internal static class InputData
     }
 
     public static StreamReader OpenText(string relativePath)
-        => new(Open(relativePath), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        => new(Open(relativePath), Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 65536);
 }
