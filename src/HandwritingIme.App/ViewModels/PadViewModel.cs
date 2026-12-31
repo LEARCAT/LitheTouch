@@ -1103,8 +1103,8 @@ public partial class PadViewModel : ObservableObject
     {
         NmCompat.ThrowIfNull(settings);
 
-        // 面板尺寸直接 clamp 赋值（不走 ResizePanel，避免预览期间触发落盘）；
-        // 这些字段都是 ObservableProperty，赋值即刷新布局。
+        // 面板尺寸 / 字号 / 拼音布局的 ObservableProperty 赋值本身就会在值变化时
+        // 触发 OnLayoutChanged（或 OnPinyinKeyboardLayoutChanged），值没变则不会通知。
         PadWidth = NmCompat.Clamp(Math.Round(settings.PadWidth),
             VirtualKeyboardLayouts.MinimumPanelWidth, VirtualKeyboardLayouts.MaximumPanelWidth);
         PadHeight = NmCompat.Clamp(Math.Round(settings.PadHeight),
@@ -1113,10 +1113,11 @@ public partial class PadViewModel : ObservableObject
         PinyinKeyboardLayout = settings.PinyinKeyboardLayout;
         _pageSize = NmCompat.Clamp(settings.CandidateCount, 1, 20);
 
-        // 键盘面可能随布局变化，但保持当前输入模式与编码不变。
-        KeyboardFace = FaceForMode(InputMode);
+        // 不再无条件把 KeyboardFace 设回 FaceForMode(InputMode)：用户在数字 / 符号等
+        // 二级面板上调整外观时，键盘面不应被打回主面；拼音 26 / 9 键切换由
+        // OnPinyinKeyboardLayoutChanged 负责同步键盘面。
         OnPropertyChanged(nameof(ShowsModeBar));
-        OnLayoutChanged();
+        OnPropertyChanged(nameof(ModeBarRowHeight));
     }
 
     /// <summary>词库异步加载完成后注入（App 启动时避免阻塞托盘创建）。</summary>
