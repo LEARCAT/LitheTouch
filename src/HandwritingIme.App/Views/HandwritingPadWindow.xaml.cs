@@ -27,13 +27,14 @@ public partial class HandwritingPadWindow : Window
     // 自由拖拽：模式条 / 工具栏空白处按住即可移动面板。
     private bool _dragging;
     private bool _dragMoved;
-    private bool _userMoved;
     private int _dragStartCursorX;
     private int _dragStartCursorY;
     private int _lastCursorX;
     private int _lastCursorY;
     private double _dragScale = 1;
     private bool _dragHwndCaptured;
+    private bool _syncingSize;
+    private bool _resizingPanel;
 
     // 符号分类栏：鼠标按住左右拖动横向滑动（触摸由 PanningMode 处理，滚轮另有处理）。
     private bool _categoryDragging;
@@ -83,28 +84,72 @@ public partial class HandwritingPadWindow : Window
         // WPF 对 ShowActivated=False 的无边框透明窗口，Width / Height 的 OneWay 绑定在
         // 窗口显示后偶发不刷新（模式切换后仍停在旧高度，右下角改尺寸后宽度也不跟随）。
         // 这里订阅明确的尺寸变化事件，布局一变就同步窗口宽高，兜底保证贴合内容。
-        _viewModel.HeightChanged += h =>
-        {
-            // 一次模式切换会连续触发多次布局变化，但目标宽高往往相同：
-            // 只在值真正变化时赋值，避免重复 SetWindowPos 引起分层窗口重排。
-            var width = _viewModel.PadWidth;
-            if (Math.Abs(Width - width) > 0.01)
-            {
-                Width = width;
-            }
-            if (h > 0 && Math.Abs(Height - h) > 0.01)
-            {
-                Height = h;
-            }
-        };
+        _viewModel.HeightChanged += _ => SyncWindowSize();
 
-        // 模式切换会改变窗口高度：尺寸变化后立即把窗口拉回当前显示器的工作区，
-        // 避免“切到键盘更矮的模式后下缘悬空在屏幕外”。
-        SizeChanged += (_, _) => KeepOnScreen();
+        // 模式切换会改变窗口高度：尺寸变化后先强制校正窗口尺寸，再拉回当前显示器工作区，
+        // 避免“切到键盘更矮的模式后下缘悬空在屏幕外”或被旧高度拉长。
+        // 右下角拉伸期间由 ResizePanel → HeightChanged 同步尺寸，跳过这里的二次校正，
+        // 避免 KeepOnScreen 与用户拖拽方向相反造成窗口抖动。
+        SizeChanged += (_, _) =>
+        {
+            if (_resizingPanel)
+            {
+                return;
+            }
+
+            SyncWindowSize();
+            KeepOnScreen();
+        };
 
         // 符号分类切换时把选中的分类滚到可见区域（分类多、需要横向滑动时尤其重要）。
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        Loaded += (_, _) => ScrollSelectedSymbolCategoryIntoView();
+        Loaded += (_, _) =>
+        {
+            SyncWindowSize();
+            ScrollSelectedSymbolCategoryIntoView();
+        };
+        SyncWindowSize();
+    }
+
+    /// <summary>
+    /// 按当前设置强制校正窗口宽高。以窗口实际 Width/Height 与目标值比对，
+    /// 而不是依赖 ViewModel 的变更通知去重：启动阶段 ApplySettings 先于窗口创建，
+    /// 绑定若在 HWND 预创建 / ShowWindow 时失效，窗口会停在旧高度（例如设置 320
+    /// 却显示 753，键盘下方出现大片空白），这里保证最终一定回到设置值。
+    /// </summary>
+    private void SyncWindowSize()
+    {
+        // Width/Height 赋值会反向触发 SizeChanged，这里阻止重入；
+        // 阈值 0.5 保证一次收敛，不会无限嵌套。
+        if (_syncingSize)
+        {
+            return;
+        }
+
+        var width = _viewModel.PadWidth;
+        var height = _viewModel.TotalHeight;
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
+
+        _syncingSize = true;
+        try
+        {
+            if (double.IsNaN(Width) || Math.Abs(Width - width) > 0.5)
+            {
+                Width = width;
+            }
+
+            if (double.IsNaN(Height) || Math.Abs(Height - height) > 0.5)
+            {
+                Height = height;
+            }
+        }
+        finally
+        {
+            _syncingSize = false;
+        }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -292,6 +337,7 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     public void ShowPad(bool positionNearCursor = true)
     {
+        SyncWindowSize();
         if (positionNearCursor && WindowInterop.TryGetCursorPosition(out var cx, out var cy))
         {
             PlaceAtScreenPoint(cx, cy);
@@ -316,6 +362,7 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     public void ShowPadAt(int screenX, int screenY)
     {
+        SyncWindowSize();
         PlaceAtScreenPoint(screenX, screenY);
         if (!IsVisible)
         {
@@ -352,6 +399,7 @@ public partial class HandwritingPadWindow : Window
 
         // 必须等 HWND 创建后追加扩展样式。
         WindowInterop.ApplyNonActivatingStyles(this);
+        SyncWindowSize();
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -401,6 +449,7 @@ public partial class HandwritingPadWindow : Window
     private void OnResizeGripDragStarted(object sender, DragStartedEventArgs e)
     {
         // 挂起键盘按钮重建：拖动中窗口宽高直接跟鼠标，键盘按钮不逐帧重建；松手再重排一次。
+        _resizingPanel = true;
         VirtualKeyboardPanel.SuspendRebuild = true;
     }
 
@@ -420,7 +469,10 @@ public partial class HandwritingPadWindow : Window
 
     private void OnResizeGripDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        // 松手时一次性重排键盘按钮（按最终尺寸），并只写一次 settings.json。
+        // 松手后恢复尺寸同步与工作区约束，再一次性重排键盘按钮并只写一次 settings.json。
+        _resizingPanel = false;
+        SyncWindowSize();
+        KeepOnScreen();
         VirtualKeyboardPanel.ResumeRebuild();
         if (DataContext is ViewModels.PadViewModel viewModel)
         {
@@ -838,7 +890,6 @@ public partial class HandwritingPadWindow : Window
             }
 
             _dragMoved = true;
-            _userMoved = true;
         }
 
         Left += (x - _lastCursorX) / _dragScale;
@@ -855,6 +906,7 @@ public partial class HandwritingPadWindow : Window
             return;
         }
 
+        var hadHwndCapture = _dragHwndCaptured;
         _dragging = false;
         _dragMoved = false;
         _dragHwndCaptured = false;
@@ -864,10 +916,11 @@ public partial class HandwritingPadWindow : Window
             Mouse.Capture(null);
         }
 
-        if (releaseCapture)
+        if (releaseCapture && hadHwndCapture)
         {
+            // 仅释放本窗口持有的捕获，避免误释放其他窗口的 SetCapture；
             // ReleaseCapture 会紧接着投递 WM_CAPTURECHANGED，此时 _dragHwndCaptured
-            // 已清零，下面的钩子不会重入。
+            // 已清零，钩子不会重入。
             NativeMethods.ReleaseCapture();
         }
     }
