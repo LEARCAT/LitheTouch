@@ -97,12 +97,19 @@ internal struct TouchDragState
                 return TryMoveRelative(relX, relY, currentLeft, currentTop, threshold, out left, out top);
             }
 
-            // 指针开始跟随触摸：锁定指针模式以本次事件为锚点。
-            // 此前窗口尚未移动，触点相对窗口坐标 + 窗口当前位置就是触点的屏幕位置，不会漂移，
-            // 因此第一帧的位移可以完整补上，不会因为锚点跳变让窗口瞬移。
+            // 指针开始跟随触摸：锁定指针模式。
             _cursorMode = true;
             _lastCursorX = cx;
             _lastCursorY = cy;
+            if (Moved)
+            {
+                // 此前已按相对路径移动过窗口：触点相对坐标已经减去窗口位移，
+                // 再用 relX - grabRelX 会重复计算，改为以当前指针为锚点、下一帧起 1:1 移动。
+                return false;
+            }
+
+            // 窗口尚未移动：触点相对窗口坐标 + 窗口当前位置就是触点的屏幕位置，不会漂移，
+            // 因此第一帧的位移可以完整补上，不会因为锚点跳变让窗口瞬移。
             _pendingDx = relX - _grabRelX;
             _pendingDy = relY - _grabRelY;
             if (!Moved && Math.Abs(_pendingDx) + Math.Abs(_pendingDy) < threshold)
