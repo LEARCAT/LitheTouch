@@ -15,6 +15,9 @@ internal static class NativeMethods
     public const int WsExToolWindow = 0x00000080;
     public const int WsExNoActivate = 0x08000000;
 
+    public const int WmCaptureChanged = 0x0008;
+    public const int WmMouseMove = 0x0200;
+    public const int WmLButtonUp = 0x0202;
     public const int WmHotkey = 0x0312;
     public const int WmMouseActivate = 0x0021;
     public const uint WmGetText = 0x000D;
@@ -38,6 +41,7 @@ internal static class NativeMethods
 
     public const uint SwpNoSize = 0x0001;
     public const uint SwpNoMove = 0x0002;
+    public const uint SwpNoZOrder = 0x0004;
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
 
@@ -209,6 +213,19 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    /// <summary>
+    /// Win32 鼠标捕获：与 WPF Mouse.Capture 不同，即使指针移出窗口也能持续收到
+    /// WM_MOUSEMOVE / WM_LBUTTONUP，避免拖出窗口松手后捕获和拖拽态卡死。
+    /// </summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr SetCapture(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetCapture();
+
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
 
     [DllImport("user32.dll")]
     public static extern IntPtr WindowFromPoint(POINT point);
