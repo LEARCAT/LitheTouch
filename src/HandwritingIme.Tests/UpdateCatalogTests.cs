@@ -190,6 +190,23 @@ public class UpdateCatalogTests
     }
 
     [Fact]
+    public void EvaluateFromList_prefers_release_with_real_asset_when_versions_tie()
+    {
+        var noAsset = new UpdateRelease("0.1.15", "https://gitee/fallback.exe", null,
+            "- 版本探测", HasAsset: false);
+        var withAsset = new UpdateRelease("0.1.15", "https://github/assets/setup.exe",
+            "https://github/assets/setup.exe.sha256", "- 完整安装包", HasAsset: true);
+
+        var result = UpdateCatalog.EvaluateFromList("0.1.14", new[] { noAsset }, new[] { withAsset });
+        Assert.Equal("https://github/assets/setup.exe", result.Release!.InstallerUrl);
+        Assert.Equal("https://github/assets/setup.exe.sha256", result.Release.ChecksumUrl);
+
+        // 两端顺序交换后仍应优先带真实附件的一端。
+        var reversed = UpdateCatalog.EvaluateFromList("0.1.14", new[] { withAsset }, new[] { noAsset });
+        Assert.Equal("https://github/assets/setup.exe", reversed.Release!.InstallerUrl);
+    }
+
+    [Fact]
     public void ParseReleaseList_reads_recent_releases_from_both_hosts()
     {
         var json = """
