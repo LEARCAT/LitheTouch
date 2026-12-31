@@ -86,10 +86,25 @@ public sealed class PinyinLexicon
 
         _baseScores = new double[words.Count];
         _characterBonuses = new double[words.Count];
+        // 对数只按「词频值 / 字频值」各算一次：字频用字符下标数组，词频按出现过的频次缓存，
+        // 数值公式与原逐词逐字 Math.Log10 完全一致。
+        var characterLogs = new double[char.MaxValue + 1];
+        foreach (var pair in _characterFrequencies)
+        {
+            characterLogs[pair.Key] = Math.Log10(1 + pair.Value);
+        }
+
+        var scoreCache = new Dictionary<int, double>();
         for (var index = 0; index < words.Count; index++)
         {
             var word = words[index];
-            _baseScores[index] = Math.Log10(1 + word.Frequency) * 10;
+            if (!scoreCache.TryGetValue(word.Frequency, out var baseScore))
+            {
+                baseScore = Math.Log10(1 + word.Frequency) * 10;
+                scoreCache[word.Frequency] = baseScore;
+            }
+
+            _baseScores[index] = baseScore;
             if (word.Text.Length == 0)
             {
                 continue;
@@ -98,7 +113,7 @@ public sealed class PinyinLexicon
             var sum = 0d;
             foreach (var character in word.Text)
             {
-                sum += Math.Log10(1 + _characterFrequencies.GetValueOrDefault(character));
+                sum += characterLogs[character];
             }
 
             _characterBonuses[index] = sum / word.Text.Length * 5.5;
@@ -186,93 +201,207 @@ public sealed class PinyinLexicon
         }
 
         var syllableIds = new Dictionary<string, int>(StringComparer.Ordinal);
-        var syllableTexts = new List<string>();
+        var syllableTexts = new List<string>(syllableFrequencies.Count);
         foreach (var pair in syllableFrequencies.OrderByDescending(pair => pair.Value))
         {
             syllableIds[pair.Key] = syllableTexts.Count;
             syllableTexts.Add(pair.Key);
         }
+        var syllableTable = new SyllableLookup(syllableTexts);
 
-        // 先读入并解析全部词条（40 万行，一次性驻留内存，加载完即可释放局部变量）。
-        // 之所以分两遍：词库里部分词组的多音字标的是冷僻异读（如「手机」= shou wei、
-        // 「但是」= tan ti），按正确拼音查不到。单字条目的词频反映常用读音，
-        // 第一遍统计「字 → 最高频读音」，第二遍给词组额外注册一套正确读音索引。
-        // 解析结果只做一次 Split，第二遍直接复用，省去 40 万次重复切分与分配。
-        var parsed = new List<ParsedRow>();
+        // 词库逐行只读一次：先保留原始行，第二遍再按偏移解析。
+        // 原实现为 40 万行每行创建 ParsedRow + 多个数组/子串，这里改为第二遍直接扫描行内区间，
+        // 且音节用按首字母分桶的无分配查找定位，结果与逐行 Split 完全一致。
+        var rows = new List<string>();
+        // 单字数量上限是 char 全集：直接用字符下标数组，省去逐字字典查找。
+        var primaryIds = new int[char.MaxValue + 1];
+        var bestFreq = new int[char.MaxValue + 1];
+        for (var index = 0; index < primaryIds.Length; index++)
+        {
+            primaryIds[index] = -1;
+        }
         while ((line = lexicon.ReadLine()) is not null)
         {
-            var parts = line.Split('\t');
-            if (parts.Length < 3 || parts[0].Length == 0 || !int.TryParse(parts[1], out var frequency))
+            rows.Add(line);
+
+            // 单字行形如「字<TAB>词频<TAB>音节…」：前两列之间只有一个字符。
+            if (line.Length < 3 || line[0] == '\t' || line[1] != '\t')
             {
                 continue;
             }
 
-            var rowSyllables = parts[2].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-            if (rowSyllables.Length == 0)
+            var tab2 = line.IndexOf('\t', 2);
+            if (tab2 < 2 || !TryParseInt(line, 2, tab2 - 2, out var frequency))
             {
                 continue;
             }
 
-            parsed.Add(new ParsedRow(parts[0], frequency, parts[2], rowSyllables));
+            var syllableEnd = line.IndexOf('\t', tab2 + 1);
+            if (syllableEnd < 0)
+            {
+                syllableEnd = line.Length;
+            }
+
+            var tokenStart = tab2 + 1;
+            while (tokenStart < syllableEnd && line[tokenStart] == ' ')
+            {
+                tokenStart++;
+            }
+
+            if (tokenStart >= syllableEnd)
+            {
+                continue;
+            }
+
+            var tokenEnd = tokenStart;
+            while (tokenEnd < syllableEnd && line[tokenEnd] != ' ')
+            {
+                tokenEnd++;
+            }
+
+            syllableTable.TryFind(line, tokenStart, tokenEnd - tokenStart, out var primaryId);
+            var character = line[0];
+            if (frequency > bestFreq[character])
+            {
+                bestFreq[character] = frequency;
+                primaryIds[character] = primaryId;
+            }
         }
 
-        var primaryReading = new Dictionary<char, string>();
-        var bestFreq = new Dictionary<char, int>();
-        foreach (var row in parsed)
-        {
-            if (row.Word.Length != 1 || row.RawFrequency <= bestFreq.GetValueOrDefault(row.Word[0]))
-            {
-                continue;
-            }
-
-            bestFreq[row.Word[0]] = row.RawFrequency;
-            primaryReading[row.Word[0]] = row.Syllables[0];
-        }
-
-        var words = new List<LexiconWord>();
-        var wordIds = new Dictionary<string, int>(StringComparer.Ordinal);
-        var variants = new HashSet<(string Word, string Pinyin)>();
+        var words = new List<LexiconWord>(rows.Count);
+        var wordIds = new Dictionary<string, int>(rows.Count, StringComparer.Ordinal);
+        // (word, pinyin) 去重直接比较原始行内的两段区间：重复词条不再分配字符串，
+        // 只有通过去重的唯一词条才创建 word 字符串。单字条目另记一份小集合给字表兜底复用。
+        var seenRanges = new RangeDedupe(rows, rows.Count);
+        var singleVariants = new HashSet<(string Word, string Pinyin)>();
         var trie = new TokenTrie();
         var abbreviationTrie = new TokenTrie();
+        var syllableIdBuffer = new int[8];
+        var abbreviationBuffer = new int[8];
+        var primaryBuffer = new int[8];
 
-        foreach (var row in parsed)
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            var word = row.Word;
-            var syllablesOfWord = row.Syllables;
-            if (!variants.Add((word, row.Pinyin)))
+            var row = rows[rowIndex];
+            var tab1 = row.IndexOf('\t');
+            if (tab1 <= 0)
             {
                 continue;
             }
 
-            var wordId = GetOrAddWord(words, wordIds, word, Math.Max(1, row.RawFrequency));
-            if (TryBuildKeys(syllablesOfWord, syllableIds, out var keys, out var abbreviationKeys))
+            var tab2 = row.IndexOf('\t', tab1 + 1);
+            if (tab2 < 0 || !TryParseInt(row, tab1 + 1, tab2 - tab1 - 1, out var rawFrequency))
             {
-                trie.Add(keys, wordId, words[wordId].Frequency);
-                abbreviationTrie.Add(abbreviationKeys, wordId, words[wordId].Frequency);
+                continue;
+            }
+
+            var pinyinStart = tab2 + 1;
+            var pinyinEnd = row.IndexOf('\t', pinyinStart);
+            if (pinyinEnd < 0)
+            {
+                pinyinEnd = row.Length;
+            }
+
+            var required = Math.Max(8, tab1);
+            if (syllableIdBuffer.Length < required)
+            {
+                var size = Math.Max(required, syllableIdBuffer.Length * 2);
+                syllableIdBuffer = new int[size];
+                abbreviationBuffer = new int[size];
+                primaryBuffer = new int[size];
+            }
+
+            var syllableCount = 0;
+            var position = pinyinStart;
+            while (position < pinyinEnd)
+            {
+                while (position < pinyinEnd && row[position] == ' ')
+                {
+                    position++;
+                }
+
+                if (position >= pinyinEnd)
+                {
+                    break;
+                }
+
+                var start = position;
+                while (position < pinyinEnd && row[position] != ' ')
+                {
+                    position++;
+                }
+
+                if (syllableCount == syllableIdBuffer.Length)
+                {
+                    var size = syllableIdBuffer.Length * 2;
+                    Array.Resize(ref syllableIdBuffer, size);
+                    Array.Resize(ref abbreviationBuffer, size);
+                    Array.Resize(ref primaryBuffer, size);
+                }
+
+                syllableTable.TryFind(row, start, position - start, out var syllableId);
+                syllableIdBuffer[syllableCount] = syllableId;
+                abbreviationBuffer[syllableCount] = syllableId >= 0 ? syllableTable.Initial(syllableId) : -1;
+                syllableCount++;
+            }
+
+            if (syllableCount == 0)
+            {
+                continue;
+            }
+
+            if (!seenRanges.TryAdd(row, tab1, pinyinStart, pinyinEnd, rowIndex))
+            {
+                continue;
+            }
+
+            var word = row.Substring(0, tab1);
+            if (word.Length == 1)
+            {
+                singleVariants.Add((word, row.Substring(pinyinStart, pinyinEnd - pinyinStart)));
+            }
+
+            var wordId = GetOrAddWord(words, wordIds, word, Math.Max(1, rawFrequency));
+            var wordFrequency = words[wordId].Frequency;
+            var keysValid = true;
+            for (var index = 0; index < syllableCount; index++)
+            {
+                if (syllableIdBuffer[index] < 0 || abbreviationBuffer[index] < 0)
+                {
+                    keysValid = false;
+                    break;
+                }
+            }
+
+            if (keysValid)
+            {
+                trie.Add(new ReadOnlySpan<int>(syllableIdBuffer, 0, syllableCount), wordId, wordFrequency);
+                abbreviationTrie.Add(new ReadOnlySpan<int>(abbreviationBuffer, 0, syllableCount), wordId, wordFrequency);
             }
 
             // 额外注册「逐字最高频读音」：修正词库里多音字异读导致的查不到。
             // 只在与原标注不同、且每个字都有读音时才加，避免污染简拼 Trie。
             if (word.Length > 1)
             {
-                var common = new string[word.Length];
                 var allFound = true;
-                for (var i = 0; i < word.Length; i++)
+                for (var index = 0; index < word.Length; index++)
                 {
-                    if (!primaryReading.TryGetValue(word[i], out var reading) || !syllableIds.ContainsKey(reading))
+                    var primaryId = primaryIds[word[index]];
+                    if (primaryId < 0)
                     {
                         allFound = false;
                         break;
                     }
-                    common[i] = reading;
+
+                    primaryBuffer[index] = primaryId;
                 }
 
-                var sameAsOriginal = allFound && common.Length == syllablesOfWord.Length;
+                var sameAsOriginal = allFound && word.Length == syllableCount;
                 if (sameAsOriginal)
                 {
-                    for (var i = 0; i < common.Length; i++)
+                    for (var index = 0; index < word.Length; index++)
                     {
-                        if (!string.Equals(common[i], syllablesOfWord[i], StringComparison.Ordinal))
+                        if (primaryBuffer[index] != syllableIdBuffer[index])
                         {
                             sameAsOriginal = false;
                             break;
@@ -280,11 +409,23 @@ public sealed class PinyinLexicon
                     }
                 }
 
-                if (allFound && !sameAsOriginal
-                    && TryBuildKeys(common, syllableIds, out var commonKeys, out _))
+                if (allFound && !sameAsOriginal)
                 {
-                    // 常用读音索引的权重略低，保持词库原标注优先，避免改变已有正确候选的顺序。
-                    trie.Add(commonKeys, wordId, Math.Max(1, words[wordId].Frequency / 2));
+                    var primaryValid = true;
+                    for (var index = 0; index < word.Length; index++)
+                    {
+                        if (syllableTable.Initial(primaryBuffer[index]) < 0)
+                        {
+                            primaryValid = false;
+                            break;
+                        }
+                    }
+
+                    if (primaryValid)
+                    {
+                        // 常用读音索引的权重略低，保持词库原标注优先，避免改变已有正确候选的顺序。
+                        trie.Add(new ReadOnlySpan<int>(primaryBuffer, 0, word.Length), wordId, Math.Max(1, wordFrequency / 2));
+                    }
                 }
             }
         }
@@ -301,7 +442,7 @@ public sealed class PinyinLexicon
             var character = parts[0];
             foreach (var reading in parts[1].Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (!syllableIds.ContainsKey(reading) || !variants.Add((character, reading)))
+                if (!syllableIds.ContainsKey(reading) || !singleVariants.Add((character, reading)))
                 {
                     continue;
                 }
@@ -382,22 +523,219 @@ public sealed class PinyinLexicon
         return true;
     }
 
-    private readonly struct ParsedRow
+    /// <summary>无分配读取整数：纯数字走手算，其余格式回退到 int.TryParse 保持原有语义。</summary>
+    private static bool TryParseInt(string text, int start, int length, out int value)
     {
-        public ParsedRow(string word, int rawFrequency, string pinyin, string[] syllables)
+        if (length <= 0)
         {
-            Word = word;
-            RawFrequency = rawFrequency;
-            Pinyin = pinyin;
-            Syllables = syllables;
+            value = 0;
+            return false;
         }
 
-        public string Word { get; }
+        if (length <= 9)
+        {
+            var digits = true;
+            for (var index = 0; index < length; index++)
+            {
+                if (text[start + index] is < '0' or > '9')
+                {
+                    digits = false;
+                    break;
+                }
+            }
 
-        public int RawFrequency { get; }
+            if (digits)
+            {
+                var result = 0;
+                for (var index = 0; index < length; index++)
+                {
+                    result = (result * 10) + (text[start + index] - '0');
+                }
 
-        public string Pinyin { get; }
+                value = result;
+                return true;
+            }
+        }
 
-        public string[] Syllables { get; }
+        return int.TryParse(text.Substring(start, length), out value);
+    }
+
+    /// <summary>几百条音节的只读索引：按字符串哈希定位，支持直接查行内区间，避免逐音节分配子串。</summary>
+    private sealed class SyllableLookup
+    {
+        private readonly string[] _texts;
+        private readonly Dictionary<int, int[]> _hashBuckets;
+        private readonly int[] _initials;
+
+        public SyllableLookup(List<string> texts)
+        {
+            _texts = texts.ToArray();
+            _initials = new int[_texts.Length];
+            var buckets = new Dictionary<int, List<int>>();
+            for (var id = 0; id < _texts.Length; id++)
+            {
+                var text = _texts[id];
+                var initial = text.Length > 0 ? text[0] - 'a' : -1;
+                _initials[id] = initial is >= 0 and < 26 ? initial : -1;
+                var hash = Hash(text, 0, text.Length);
+                if (!buckets.TryGetValue(hash, out var list))
+                {
+                    list = new List<int>(1);
+                    buckets[hash] = list;
+                }
+
+                list.Add(id);
+            }
+
+            _hashBuckets = new Dictionary<int, int[]>(buckets.Count);
+            foreach (var pair in buckets)
+            {
+                _hashBuckets[pair.Key] = pair.Value.ToArray();
+            }
+        }
+
+        public int Initial(int id) => _initials[id];
+
+        public bool TryFind(string source, int start, int length, out int id)
+        {
+            if (length <= 0 || start < 0 || length > source.Length - start)
+            {
+                id = -1;
+                return false;
+            }
+
+            var hash = Hash(source, start, length);
+            if (_hashBuckets.TryGetValue(hash, out var bucket))
+            {
+                for (var index = 0; index < bucket.Length; index++)
+                {
+                    var candidate = bucket[index];
+                    var text = _texts[candidate];
+                    if (text.Length == length && string.CompareOrdinal(text, 0, source, start, length) == 0)
+                    {
+                        id = candidate;
+                        return true;
+                    }
+                }
+            }
+
+            id = -1;
+            return false;
+        }
+
+        private static int Hash(string text, int start, int length)
+        {
+            unchecked
+            {
+                var hash = (int)2166136261u;
+                for (var index = 0; index < length; index++)
+                {
+                    hash = (hash ^ text[start + index]) * 16777619;
+                }
+
+                return hash ^ (length * 31);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 词条 (word, pinyin) 去重表：键直接是原始行里的两段字符区间，按哈希分桶后比对字符内容；
+    /// 不创建字符串、不调用 string.GetHashCode，重复行直接丢弃。
+    /// </summary>
+    private sealed class RangeDedupe
+    {
+        private struct Entry
+        {
+            public int RowIndex;
+            public int WordLength;
+            public int PinyinStart;
+            public int PinyinEnd;
+        }
+
+        private readonly List<string> _rows;
+        private readonly int[] _buckets;
+        private int[] _next;
+        private Entry[] _entries;
+        private int _count;
+
+        public RangeDedupe(List<string> rows, int expected)
+        {
+            _rows = rows;
+            var bucketCount = 16;
+            while (bucketCount < expected)
+            {
+                bucketCount <<= 1;
+            }
+
+            _buckets = new int[bucketCount];
+            for (var index = 0; index < _buckets.Length; index++)
+            {
+                _buckets[index] = -1;
+            }
+
+            var capacity = Math.Max(16, expected);
+            _entries = new Entry[capacity];
+            _next = new int[capacity];
+        }
+
+        public bool TryAdd(string row, int wordLength, int pinyinStart, int pinyinEnd, int rowIndex)
+        {
+            var hash = Hash(row, wordLength, pinyinStart, pinyinEnd);
+            var bucket = hash & (_buckets.Length - 1);
+            var pinyinLength = pinyinEnd - pinyinStart;
+            for (var entry = _buckets[bucket]; entry >= 0; entry = _next[entry])
+            {
+                var existing = _entries[entry];
+                if (existing.WordLength != wordLength || existing.PinyinEnd - existing.PinyinStart != pinyinLength)
+                {
+                    continue;
+                }
+
+                var otherRow = _rows[existing.RowIndex];
+                if (string.CompareOrdinal(row, 0, otherRow, 0, wordLength) == 0
+                    && string.CompareOrdinal(row, pinyinStart, otherRow, existing.PinyinStart, pinyinLength) == 0)
+                {
+                    return false;
+                }
+            }
+
+            if (_count == _entries.Length)
+            {
+                Array.Resize(ref _entries, _entries.Length * 2);
+                Array.Resize(ref _next, _next.Length * 2);
+            }
+
+            var index = _count++;
+            _entries[index] = new Entry
+            {
+                RowIndex = rowIndex,
+                WordLength = wordLength,
+                PinyinStart = pinyinStart,
+                PinyinEnd = pinyinEnd,
+            };
+            _next[index] = _buckets[bucket];
+            _buckets[bucket] = index;
+            return true;
+        }
+
+        private static int Hash(string row, int wordLength, int pinyinStart, int pinyinEnd)
+        {
+            unchecked
+            {
+                var hash = (int)2166136261u;
+                for (var index = 0; index < wordLength; index++)
+                {
+                    hash = (hash ^ row[index]) * 16777619;
+                }
+
+                hash = (hash ^ 0xFFFF) * 16777619;
+                for (var index = pinyinStart; index < pinyinEnd; index++)
+                {
+                    hash = (hash ^ row[index]) * 16777619;
+                }
+
+                return hash;
+            }
+        }
     }
 }
