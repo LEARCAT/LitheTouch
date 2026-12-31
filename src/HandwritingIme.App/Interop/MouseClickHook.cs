@@ -15,6 +15,7 @@ public sealed class MouseClickHook : IDisposable
 {
     private const int WhMouseLl = 14;
     private const int WmLButtonDown = 0x0201;
+    private const int WmLButtonUp = 0x0202;
     private const int WmMouseMove = 0x0200;
     private const ulong TouchSignatureMask = 0xFFFFFF00;
     private const ulong TouchSignature = 0xFF515700;
@@ -42,6 +43,9 @@ public sealed class MouseClickHook : IDisposable
     }
 
     public event EventHandler<MouseClickEventArgs>? LeftButtonDown;
+
+    /// <summary>全局左键抬起：供悬浮球 / 手写板拖拽状态兜底复位，防止拖出窗口松手后卡住。</summary>
+    public event EventHandler? LeftButtonUp;
 
     /// <summary>鼠标移动节流后触发，供后台预热输入区域缓存。</summary>
     public event EventHandler<MouseMoveEventArgs>? Moved;
@@ -78,6 +82,10 @@ public sealed class MouseClickHook : IDisposable
                 var extra = data.ExtraInfo.ToUInt64();
                 var isTouch = (extra & TouchSignatureMask) == TouchSignature;
                 LeftButtonDown?.Invoke(this, new MouseClickEventArgs(data.X, data.Y, isTouch));
+            }
+            else if (msg == WmLButtonUp)
+            {
+                LeftButtonUp?.Invoke(this, EventArgs.Empty);
             }
             else if (msg == WmMouseMove && Moved is not null)
             {
