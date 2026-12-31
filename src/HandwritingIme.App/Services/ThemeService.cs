@@ -24,33 +24,32 @@ public static class ThemeService
     /// </summary>
     public static bool Apply(ThemeMode theme, KeyStyle keyStyle)
     {
-        if (_lastTheme == theme && _lastKeyStyle == keyStyle)
-        {
-            var current = Application.Current;
-            if (current is null)
-            {
-                return false;
-            }
-
-            var fileName = Resolve(theme, keyStyle) == ThemeMode.Dark ? "Dark.xaml" : "Light.xaml";
-            if (HasAppliedDictionary(current, $"Views/Themes/{fileName}"))
-            {
-                return true;
-            }
-        }
-
+        var app = Application.Current;
         var effective = Resolve(theme, keyStyle);
         try
         {
             var fileName = effective == ThemeMode.Dark ? "Dark.xaml" : "Light.xaml";
-            if (!TryApply(fileName))
+            var suffix = $"Views/Themes/{fileName}";
+            // 同一个主题字典已在资源里就不再重新解析 XAML：只有「自动」主题下换按键风格
+            // 或显式切明暗时才需要替换字典 / 重写顶层配色。
+            var reloaded = false;
+            if (!HasAppliedDictionary(app, suffix))
             {
-                return false;
+                if (!TryApply(fileName))
+                {
+                    return false;
+                }
+
+                reloaded = true;
             }
 
-            ApplyAutoPalette(theme == ThemeMode.Auto ? keyStyle : null);
-            _lastTheme = theme;
-            _lastKeyStyle = keyStyle;
+            if (reloaded || _lastTheme != theme || _lastKeyStyle != keyStyle)
+            {
+                ApplyAutoPalette(theme == ThemeMode.Auto ? keyStyle : null);
+                _lastTheme = theme;
+                _lastKeyStyle = keyStyle;
+            }
+
             return true;
         }
         catch (Exception ex)
@@ -60,8 +59,13 @@ public static class ThemeService
         }
     }
 
-    private static bool HasAppliedDictionary(Application app, string suffix)
+    private static bool HasAppliedDictionary(Application? app, string suffix)
     {
+        if (app is null)
+        {
+            return false;
+        }
+
         foreach (var item in app.Resources.MergedDictionaries)
         {
             var source = item.Source?.OriginalString;
