@@ -2874,6 +2874,9 @@ public partial class App : Application
             return;
         }
 
+        // 只有在强制更新已启动、但最终没有进入退出流程时才复位标志并恢复菜单文案；
+        // 下载失败后用户仍可手动点「软件更新」重试，也不会留下「强制更新中…」的假状态。
+        var forcedUpdateActive = false;
         try
         {
             var result = await _updateService.CheckAsync(AppVersion.Current).ConfigureAwait(true);
@@ -2889,6 +2892,7 @@ public partial class App : Application
             }
 
             _forcedUpdateRunning = true;
+            forcedUpdateActive = true;
             var release = result.Release;
             _tray?.ShowStatus($"强制更新：正在下载 v{release.Version}…");
             _tray?.SetUpdateMenuText("软件更新：强制更新中…");
@@ -2904,7 +2908,6 @@ public partial class App : Application
 
             if (downloaded.InstallerPath is null || !File.Exists(downloaded.InstallerPath))
             {
-                _tray?.SetUpdateMenuText("软件更新(_U)");
                 _tray?.ShowStatus(downloaded.Message);
                 ErrorLog.AppendLine($"强制更新未完成：{downloaded.Message}");
                 return;
@@ -2913,18 +2916,26 @@ public partial class App : Application
             var helper = UpdateService.StartInstallerHelper(downloaded.InstallerPath);
             if (helper is null)
             {
-                _tray?.SetUpdateMenuText("软件更新(_U)");
                 _tray?.ShowStatus("强制更新已下载，但无法启动安装助手，请手动运行安装包");
                 return;
             }
 
             _tray?.ShowStatus($"强制更新：已下载 v{release.Version}，即将自动安装并重启");
+            // 已拉起助手并准备退出：保留标志与进度文案，避免退出过渡期菜单点击再下载一份。
+            forcedUpdateActive = false;
             ExitApplication();
         }
         catch (Exception ex)
         {
-            _tray?.SetUpdateMenuText("软件更新(_U)");
             ErrorLog.AppendException("启动时检查 / 执行强制更新失败", ex);
+        }
+        finally
+        {
+            if (forcedUpdateActive)
+            {
+                _forcedUpdateRunning = false;
+                _tray?.SetUpdateMenuText("软件更新(_U)");
+            }
         }
     }
 
@@ -2933,6 +2944,13 @@ public partial class App : Application
     {
         if (_updateService is null)
         {
+            return;
+        }
+
+        // 强制更新正在下载或已将助手拉起时，不再启动第二次下载 / 安装助手，避免两路竞争。
+        if (_forcedUpdateRunning)
+        {
+            _tray?.ShowStatus("强制更新正在进行中，请稍候…");
             return;
         }
 
