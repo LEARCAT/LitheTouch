@@ -96,12 +96,23 @@ public partial class FloatingBallWindow : Window
         var handle = WindowInterop.GetHandle(this);
         var source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         source?.AddHook(WndProc);
+        // 在 WPF 输入处理之前截获 WM_TOUCH，触摸拖动始终拿到原始屏幕坐标。
+        _touchRaw.Attach(handle);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _touchRaw.Detach();
+        base.OnClosed(e);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // 先记录原始触点屏幕坐标（不标记 Handled），供触摸拖动使用。
-        _touchRaw.TryHandleMessage(msg, wParam, lParam);
+        // 子类化失败时退回消息钩子读取；成功时由子类化过程在 WPF 之前记录。
+        if (!_touchRaw.Subclassed)
+        {
+            _touchRaw.TryHandleMessage(msg, wParam, lParam);
+        }
 
         if (msg == NativeMethods.WmMouseActivate)
         {
