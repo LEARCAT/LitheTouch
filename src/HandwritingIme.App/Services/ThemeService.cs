@@ -11,6 +11,11 @@ namespace HandwritingIme.App.Services;
 /// </summary>
 public static class ThemeService
 {
+    // 最近一次成功应用的主题 / 键盘风格：拖动面板宽高滑块等只改尺寸的预览里，
+    // 每次刻度都重新加载主题字典会触发全窗口 DynamicResource 失效与重绘（滑块卡顿的主因），
+    // 相同组合直接跳过。
+    private static ThemeMode? _lastTheme;
+    private static KeyStyle? _lastKeyStyle;
 
     /// <summary>
     /// 应用主题：浅色 / 深色使用对应主题字典；「自动」以外，还按当前键盘风格
@@ -19,6 +24,21 @@ public static class ThemeService
     /// </summary>
     public static bool Apply(ThemeMode theme, KeyStyle keyStyle)
     {
+        if (_lastTheme == theme && _lastKeyStyle == keyStyle)
+        {
+            var current = Application.Current;
+            if (current is null)
+            {
+                return false;
+            }
+
+            var fileName = Resolve(theme, keyStyle) == ThemeMode.Dark ? "Dark.xaml" : "Light.xaml";
+            if (HasAppliedDictionary(current, $"Views/Themes/{fileName}"))
+            {
+                return true;
+            }
+        }
+
         var effective = Resolve(theme, keyStyle);
         try
         {
@@ -29,6 +49,8 @@ public static class ThemeService
             }
 
             ApplyAutoPalette(theme == ThemeMode.Auto ? keyStyle : null);
+            _lastTheme = theme;
+            _lastKeyStyle = keyStyle;
             return true;
         }
         catch (Exception ex)
@@ -36,6 +58,20 @@ public static class ThemeService
             ErrorLog.AppendException($"加载{(effective == ThemeMode.Dark ? "深色" : "浅色")}主题失败", ex);
             return false;
         }
+    }
+
+    private static bool HasAppliedDictionary(Application app, string suffix)
+    {
+        foreach (var item in app.Resources.MergedDictionaries)
+        {
+            var source = item.Source?.OriginalString;
+            if (source is not null && source.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
