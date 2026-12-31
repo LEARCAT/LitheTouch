@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using HandwritingIme.App.Interop;
+using HandwritingIme.App.Services;
 using HandwritingIme.App.ViewModels;
 using HandwritingIme.Core.Models;
 using HandwritingIme.Core.Services;
@@ -36,6 +37,9 @@ public partial class HandwritingPadWindow : Window
     // 触摸拖动面板：触摸没有 Win32 鼠标捕获也没有系统光标位移，独立于鼠标拖动路径，
     // 用触点的屏幕坐标计算位移（触点相对窗口的坐标会随窗口移动而抵消）。
     private int _touchDragId = -1;
+    private int _touchRawId = -1;
+    private readonly TouchRawTracker _touchRaw = new();
+    private bool _prewarming;
     private double _touchDragOriginX;
     private double _touchDragOriginY;
     private double _touchDragLeft;
@@ -102,7 +106,7 @@ public partial class HandwritingPadWindow : Window
         // 避免 KeepOnScreen 与用户拖拽方向相反造成窗口抖动。
         SizeChanged += (_, _) =>
         {
-            if (_resizingPanel)
+            if (_resizingPanel || _prewarming)
             {
                 return;
             }
@@ -172,6 +176,12 @@ public partial class HandwritingPadWindow : Window
         {
             // 切进/切出符号面板后布局才定，稍后再算箭头可用态。
             Dispatcher.BeginInvoke(new Action(UpdateSymbolCategoryArrows));
+            if (_viewModel.IsSymbolsFace)
+            {
+                // 符号面板首次展开时窗口高度会变化，Win7 分层窗口首帧可能残留上一帧的分块
+                // 伪影（表现为符号键是一排方块）；布局完成后强制重绘一次即可恢复实际符号。
+                Dispatcher.BeginInvoke(new Action(RefreshKeyboardVisual), DispatcherPriority.Loaded);
+            }
         }
     }
 
@@ -387,6 +397,42 @@ public partial class HandwritingPadWindow : Window
         _viewModel.OnPadShown();
     }
 
+    /// <summary>
+    /// 空闲时在屏幕外把窗口显示一帧再隐藏，提前完成整棵面板树的布局与分层窗口首次合成。
+    /// WPF 首次 Show 的这部分冷启动开销实测约 130~170ms，会直接叠在「点悬浮球弹板」上。
+    /// 不调用 OnPadShown、不改变最终位置与可见状态；仅在窗口当前未显示时执行。
+    /// </summary>
+    public void PrewarmVisual()
+    {
+        if (_prewarming || IsVisible)
+        {
+            return;
+        }
+
+        var left = Left;
+        var top = Top;
+        _prewarming = true;
+        try
+        {
+            // 完全移到虚拟屏幕外再显示，保证真实走完布局与分层窗口首次合成，又不会闪现。
+            Left = SystemParameters.VirtualScreenLeft - 4000;
+            Top = SystemParameters.VirtualScreenTop - 4000;
+            Show();
+            UpdateLayout();
+        }
+        catch (Exception ex)
+        {
+            CrashHandler.Report("预热手写板显示失败", ex, showWindow: false);
+        }
+        finally
+        {
+            Hide();
+            Left = left;
+            Top = top;
+            _prewarming = false;
+        }
+    }
+
     public void HidePad()
     {
         EndDrag();
@@ -412,8 +458,18 @@ public partial class HandwritingPadWindow : Window
         SyncWindowSize();
     }
 
+    /// <summary>切换键盘面（尤其进入符号面板）后强制整块重绘一次，避免 Win7 分层窗口首帧残留分块伪影。</summary>
+    public void RefreshKeyboardVisual()
+    {
+        VirtualKeyboardPanel.InvalidateMeasure();
+        VirtualKeyboardPanel.InvalidateVisual();
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // 先记录原始触点屏幕坐标（不标记 Handled），供面板触摸拖动使用。
+        _touchRaw.TryHandleMessage(msg, wParam, lParam);
+
         if (msg == NativeMethods.WmMouseActivate)
         {
             // 鼠标点击不激活窗口。
@@ -541,6 +597,11 @@ public partial class HandwritingPadWindow : Window
         if (_touchDragId != -1 && e.TouchDevice.Id == _touchDragId)
         {
             e.Handled = true;
+            if (_touchDragMoved && _touchRaw.TryGetLastPoint(out var finalX, out var finalY))
+            {
+                ApplyTouchDragPoint(finalX, finalY);
+            }
+
             EndTouchDrag();
             if (e.TouchDevice.Id == _activeTouchId)
             {
@@ -627,14 +688,21 @@ public partial class HandwritingPadWindow : Window
             return;
         }
 
-        var point = PointToScreen(e.GetTouchPoint(this).Position);
+        var rawId = _touchRaw.LatestId;
+        if (!_touchRaw.TryGetPoint(rawId, out var originX, out var originY))
+        {
+            var origin = PointToScreen(e.GetTouchPoint(this).Position);
+            originX = origin.X;
+            originY = origin.Y;
+        }
+        _touchRawId = rawId;
         _touchDragId = e.TouchDevice.Id;
         _touchDragMoved = false;
-        _touchDragOriginX = point.X;
-        _touchDragOriginY = point.Y;
+        _touchDragOriginX = originX;
+        _touchDragOriginY = originY;
         _touchDragLeft = Left;
         _touchDragTop = Top;
-        _touchDragScale = WindowInterop.GetScaleFactorAt((int)point.X, (int)point.Y);
+        _touchDragScale = WindowInterop.GetScaleFactorAt((int)originX, (int)originY);
         if (_touchDragScale <= 0)
         {
             _touchDragScale = 1;
@@ -648,9 +716,22 @@ public partial class HandwritingPadWindow : Window
 
     private void ApplyTouchDragDelta(TouchEventArgs e)
     {
-        var point = PointToScreen(e.GetTouchPoint(this).Position);
-        var dx = (point.X - _touchDragOriginX) / _touchDragScale;
-        var dy = (point.Y - _touchDragOriginY) / _touchDragScale;
+        double currentX;
+        double currentY;
+        if (!_touchRaw.TryGetPoint(_touchRawId, out currentX, out currentY))
+        {
+            var point = PointToScreen(e.GetTouchPoint(this).Position);
+            currentX = point.X;
+            currentY = point.Y;
+        }
+
+        ApplyTouchDragPoint(currentX, currentY);
+    }
+
+    private void ApplyTouchDragPoint(double currentX, double currentY)
+    {
+        var dx = (currentX - _touchDragOriginX) / _touchDragScale;
+        var dy = (currentY - _touchDragOriginY) / _touchDragScale;
         // 起手 6 DIP 内视为手指抖动，不移动窗口。
         if (!_touchDragMoved && Math.Abs(dx) + Math.Abs(dy) < 6)
         {
@@ -670,6 +751,7 @@ public partial class HandwritingPadWindow : Window
         }
 
         _touchDragId = -1;
+        _touchRawId = -1;
         _touchDragMoved = false;
         _touchDragCapture = null;
     }
@@ -1125,7 +1207,7 @@ public partial class HandwritingPadWindow : Window
     /// <summary>窗口尺寸变化（切换模式）后保证整块面板仍落在当前显示器工作区内。</summary>
     private void KeepOnScreen()
     {
-        if (!IsVisible)
+        if (!IsVisible || _prewarming)
         {
             return;
         }
