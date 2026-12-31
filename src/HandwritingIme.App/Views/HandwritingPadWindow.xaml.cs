@@ -45,13 +45,19 @@ public partial class HandwritingPadWindow : Window
     private bool _syncingSize;
     private bool _resizingPanel;
 
-    // 符号分类栏：鼠标按住左右拖动横向滑动（触摸由 PanningMode 处理，滚轮另有处理）。
+    // 符号分类栏：鼠标按住左右拖动横向滑动；触摸也走同一套横滑逻辑（窗口级接管，
+    // 不依赖 WPF Panning，避免被按钮轻点拦截或 Panning 吞掉 TouchUp）。
     private bool _categoryDragging;
     private bool _categoryDragMoved;
     private double _categoryDragStartX;
     private double _categoryDragLastX;
     private double _categoryDragStartOffset;
     private int? _categoryClickIndex;
+    private int _categoryTouchId = -1;
+    private double _categoryTouchStartX;
+    private double _categoryTouchStartOffset;
+    private bool _categoryTouchMoved;
+    private int? _categoryTouchClickIndex;
 
     // 触摸轻点接管：NOACTIVATE 窗口的首点会被系统当作"激活意图"吞掉，IsManipulationEnabled
     // 容器又不会把触摸提升为鼠标 Click。这里在窗口级把"轻点"直接路由到按钮的命令 / Click，
@@ -447,10 +453,18 @@ public partial class HandwritingPadWindow : Window
         var handle = WindowInterop.GetHandle(this);
         _source = handle != IntPtr.Zero ? HwndSource.FromHwnd(handle) : null;
         _source?.AddHook(WndProc);
+        // 在 WPF 输入处理之前截获 WM_TOUCH，触摸拖动始终拿到原始屏幕坐标。
+        _touchRaw.Attach(handle);
 
         // 必须等 HWND 创建后追加扩展样式。
         WindowInterop.ApplyNonActivatingStyles(this);
         SyncWindowSize();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _touchRaw.Detach();
+        base.OnClosed(e);
     }
 
     /// <summary>切换键盘面（尤其进入符号面板）后强制整块重绘一次，避免 Win7 分层窗口首帧残留分块伪影。</summary>
@@ -462,8 +476,11 @@ public partial class HandwritingPadWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // 先记录原始触点屏幕坐标（不标记 Handled），供面板触摸拖动使用。
-        _touchRaw.TryHandleMessage(msg, wParam, lParam);
+        // 子类化失败时退回消息钩子读取；成功时由子类化过程在 WPF 之前记录。
+        if (!_touchRaw.Subclassed)
+        {
+            _touchRaw.TryHandleMessage(msg, wParam, lParam);
+        }
 
         if (msg == NativeMethods.WmMouseActivate)
         {
@@ -547,6 +564,12 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnWindowTouchDown(object sender, TouchEventArgs e)
     {
+        // 符号分类栏优先：触摸横滑 / 轻点分类单独处理，不进入按钮轻点与面板拖动。
+        if (TryBeginSymbolCategoryTouch(e))
+        {
+            return;
+        }
+
         // 只跟踪第一根手指；多指交给 Manipulation（缩放 / 翻页）处理。
         // 若上一根手指的 TouchUp 被 ScrollViewer 的 Panning 吞掉，状态会卡住，
         // 导致后续横滑 / 轻点"没反应、要等一会"。超时则直接让新手指接管。
@@ -588,6 +611,23 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnWindowTouchUp(object sender, TouchEventArgs e)
     {
+        // 符号分类栏触摸抬起：拖动则只结束滚动，轻点则选中按下的分类。
+        if (_categoryTouchId != -1 && e.TouchDevice.Id == _categoryTouchId)
+        {
+            e.Handled = true;
+            var categoryMoved = _categoryTouchMoved;
+            var categoryIndex = _categoryTouchClickIndex;
+            _categoryTouchId = -1;
+            _categoryTouchMoved = false;
+            _categoryTouchClickIndex = null;
+            if (!categoryMoved && categoryIndex is int idx)
+            {
+                _viewModel?.SelectSymbolCategoryCommand.Execute(idx);
+            }
+
+            return;
+        }
+
         // 触摸拖动面板：结束拖动并复位触摸状态，不当作按钮轻点。
         if (_touchDragId != -1 && e.TouchDevice.Id == _touchDragId)
         {
@@ -648,6 +688,24 @@ public partial class HandwritingPadWindow : Window
     /// <summary>触摸拖动面板：按触点屏幕位移更新窗口位置。</summary>
     private void OnWindowTouchMove(object sender, TouchEventArgs e)
     {
+        if (_categoryTouchId != -1 && e.TouchDevice.Id == _categoryTouchId)
+        {
+            e.Handled = true;
+            var delta = e.GetTouchPoint(SymbolCategoryScroller).Position.X - _categoryTouchStartX;
+            if (!_categoryTouchMoved)
+            {
+                if (Math.Abs(delta) < 6)
+                {
+                    return;
+                }
+
+                _categoryTouchMoved = true;
+            }
+
+            SymbolCategoryScroller.ScrollToHorizontalOffset(_categoryTouchStartOffset - delta);
+            return;
+        }
+
         if (_touchDragId == -1 || e.TouchDevice.Id != _touchDragId)
         {
             return;
@@ -655,6 +713,46 @@ public partial class HandwritingPadWindow : Window
 
         e.Handled = true;
         ApplyTouchDragDelta(e);
+    }
+
+    /// <summary>触摸命中符号分类栏时接管：记录横滑起点与按下的分类，抬手统一判定轻点 / 横滑。</summary>
+    private bool TryBeginSymbolCategoryTouch(TouchEventArgs e)
+    {
+        if (_viewModel is null || !_viewModel.IsSymbolsFace || !SymbolCategoryScroller.IsVisible)
+        {
+            return false;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        if (source is null || !IsDescendantOf(source, SymbolCategoryScroller))
+        {
+            return false;
+        }
+
+        // 上一根手指若丢失了抬起事件，直接被本次触摸顶替。
+        _categoryTouchId = e.TouchDevice.Id;
+        _categoryTouchStartX = e.GetTouchPoint(SymbolCategoryScroller).Position.X;
+        _categoryTouchStartOffset = SymbolCategoryScroller.HorizontalOffset;
+        _categoryTouchMoved = false;
+        _categoryTouchClickIndex = CategoryIndexAt(_categoryTouchStartX);
+        e.Handled = true;
+        return true;
+    }
+
+    private static bool IsDescendantOf(DependencyObject element, DependencyObject ancestor)
+    {
+        DependencyObject? cursor = element;
+        while (cursor is not null)
+        {
+            if (ReferenceEquals(cursor, ancestor))
+            {
+                return true;
+            }
+
+            cursor = SafeGetParent(cursor);
+        }
+
+        return false;
     }
 
     private void OnPanelTouchDown(object sender, TouchEventArgs e)
