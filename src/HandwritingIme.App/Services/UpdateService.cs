@@ -130,7 +130,8 @@ public sealed class UpdateService
         IProgress<int>? progress,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(release.InstallerUrl))
+        var installerUrl = release.InstallerUrl;
+        if (string.IsNullOrWhiteSpace(installerUrl))
         {
             throw new IOException("该版本没有提供安装包下载地址");
         }
@@ -140,38 +141,55 @@ public sealed class UpdateService
         var target = Path.Combine(UpdatesDirectory, fileName);
         var temporary = target + ".part";
 
-        await DownloadFileAsync(release.InstallerUrl, temporary, progress, cancellationToken)
-            .ConfigureAwait(false);
-
-        var expected = await TryReadChecksumAsync(release.ChecksumUrl, cancellationToken).ConfigureAwait(false);
-        if (expected is null)
+        // 下载中断、校验失败或落盘异常时统一清理 .part，避免残留半包占用磁盘并被误当作有效安装包。
+        try
         {
-            File.Delete(temporary);
-            throw new IOException("校验文件下载失败或格式不正确");
-        }
+            await DownloadFileAsync(installerUrl, temporary, progress, cancellationToken)
+                .ConfigureAwait(false);
 
-        var actual = await ComputeSha256Async(temporary, cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            var expected = await TryReadChecksumAsync(release.ChecksumUrl, cancellationToken).ConfigureAwait(false);
+            if (expected is null)
+            {
+                throw new IOException("校验文件下载失败或格式不正确");
+            }
+
+            var actual = await ComputeSha256Async(temporary, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("安装包校验失败，已丢弃下载文件");
+            }
+
+            var info = new FileInfo(temporary);
+            if (info.Length < 500_000)
+            {
+                throw new IOException("安装包文件过小，可能不是有效的程序");
+            }
+
+            if (File.Exists(target))
+            {
+                File.Delete(target);
+            }
+
+            File.Move(temporary, target);
+            progress?.Report(100);
+            return target;
+        }
+        catch
         {
-            File.Delete(temporary);
-            throw new IOException("安装包校验失败，已丢弃下载文件");
-        }
+            try
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
+            catch (Exception)
+            {
+                // 清理失败不能覆盖原始下载 / 校验错误。
+            }
 
-        var info = new FileInfo(temporary);
-        if (info.Length < 500_000)
-        {
-            File.Delete(temporary);
-            throw new IOException("安装包文件过小，可能不是有效的程序");
+            throw;
         }
-
-        if (File.Exists(target))
-        {
-            File.Delete(target);
-        }
-
-        File.Move(temporary, target);
-        progress?.Report(100);
-        return target;
     }
 
     private async Task DownloadFileAsync(
