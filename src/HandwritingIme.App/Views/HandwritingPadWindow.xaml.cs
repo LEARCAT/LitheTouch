@@ -43,9 +43,8 @@ public partial class HandwritingPadWindow : Window
     private bool _syncingSize;
     private bool _resizingPanel;
 
-    // 右下角缩放手柄的触摸路径：不依赖 WPF 把触摸提升为鼠标事件。触摸提升后的 MouseUp
-    // 可能被窗口级触摸处理吞掉，Thumb 收不到 DragCompleted，SuspendRebuild 会一直为 true，
-    // 表现为触摸调整大小后键盘键帽不重排、要点一下空白才恢复。
+    // 右下角缩放手柄的触摸路径：不依赖 WPF 把触摸提升为鼠标事件（提升后的 MouseUp
+    // 可能被窗口级触摸处理吞掉，Thumb 收不到 DragCompleted，尺寸无法落盘、窗口位置也不会校正）。
     private int _resizeTouchId = -1;
     private TouchDevice? _resizeTouchDevice;
     private double _resizeTouchStartX;
@@ -536,9 +535,8 @@ public partial class HandwritingPadWindow : Window
     /// </summary>
     private void OnResizeGripDragStarted(object sender, DragStartedEventArgs e)
     {
-        // 挂起键盘按钮重建：拖动中窗口宽高直接跟鼠标，键盘按钮不逐帧重建；松手再重排一次。
+        // 拖动期间键盘随宽度 / 高度变化实时重排（每帧合并一次重建）。
         _resizingPanel = true;
-        VirtualKeyboardPanel.SuspendRebuild = true;
     }
 
     private void OnResizeGripDragDelta(object sender, DragDeltaEventArgs e)
@@ -557,17 +555,16 @@ public partial class HandwritingPadWindow : Window
 
     private void OnResizeGripDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        // 松手后恢复尺寸同步与工作区约束，再一次性重排键盘按钮并只写一次 settings.json。
+        // 松手后校正窗口尺寸与工作区位置，并只写一次 settings.json。
         CompletePanelResize();
     }
 
-    /// <summary>鼠标 / 触摸两条缩放路径共用的收尾：恢复键盘重排并落盘尺寸。</summary>
+    /// <summary>鼠标 / 触摸两条缩放路径共用的收尾：校正位置并落盘尺寸。</summary>
     private void CompletePanelResize()
     {
         _resizingPanel = false;
         SyncWindowSize();
         KeepOnScreen();
-        VirtualKeyboardPanel.ResumeRebuild();
         if (DataContext is ViewModels.PadViewModel viewModel)
         {
             viewModel.PersistPanelSize();
@@ -596,7 +593,6 @@ public partial class HandwritingPadWindow : Window
         _resizeStartWidth = viewModel.PadWidth;
         _resizeStartHeight = viewModel.PadHeight;
         _resizingPanel = true;
-        VirtualKeyboardPanel.SuspendRebuild = true;
         CaptureTouch(e.TouchDevice);
         (Application.Current as App)?.BeginPadInteraction();
         e.Handled = true;
