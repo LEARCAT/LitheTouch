@@ -29,6 +29,9 @@ internal sealed class TouchRawTracker
     private double _lastY;
     private long _lastStamp;
     private bool _hasLast;
+    private IntPtr _hwnd;
+    private IntPtr _oldWndProc;
+    private NativeMethods.WindowProc? _subclassProc;
 
     private struct Entry
     {
@@ -36,6 +39,56 @@ internal sealed class TouchRawTracker
         public double X;
         public double Y;
         public long Stamp;
+    }
+
+    /// <summary>是否已通过子类化窗口过程在 WPF 之前截获 WM_TOUCH。</summary>
+    public bool Subclassed => _hwnd != IntPtr.Zero;
+
+    /// <summary>
+    /// 子类化窗口过程：WM_TOUCH 在 WPF 自己的输入处理（会读取并关闭触摸句柄）之前
+    /// 到达这里，保证 GetTouchInputInfo 始终能读到原始屏幕坐标。
+    /// 只观察消息、不改变返回值，其余消息原样交回 WPF 的窗口过程。
+    /// </summary>
+    public void Attach(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || _hwnd == hwnd)
+        {
+            return;
+        }
+
+        _subclassProc ??= SubclassProc;
+        var old = NativeMethods.SetWindowLongPtr(
+            hwnd,
+            NativeMethods.GwlWndProc,
+            Marshal.GetFunctionPointerForDelegate(_subclassProc));
+        if (old == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _hwnd = hwnd;
+        _oldWndProc = old;
+    }
+
+    public void Detach()
+    {
+        if (_hwnd != IntPtr.Zero && _oldWndProc != IntPtr.Zero)
+        {
+            NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlWndProc, _oldWndProc);
+        }
+
+        _hwnd = IntPtr.Zero;
+        _oldWndProc = IntPtr.Zero;
+    }
+
+    private IntPtr SubclassProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg == NativeMethods.WmTouch)
+        {
+            TryHandleMessage(msg, wParam, lParam);
+        }
+
+        return NativeMethods.CallWindowProc(_oldWndProc, hwnd, msg, wParam, lParam);
     }
 
     /// <summary>在窗口消息钩子里调用；不是 WM_TOUCH 或读取失败时返回 false。</summary>
