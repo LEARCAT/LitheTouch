@@ -23,7 +23,7 @@ public sealed class StrokeCanvas : FrameworkElement
         nameof(InkBrush),
         typeof(Brush),
         typeof(StrokeCanvas),
-        new FrameworkPropertyMetadata(Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(Brushes.Black, FrameworkPropertyMetadataOptions.AffectsRender, OnInkStyleChanged));
 
     public static readonly DependencyProperty SurfaceBrushProperty = DependencyProperty.Register(
         nameof(SurfaceBrush),
@@ -41,19 +41,27 @@ public sealed class StrokeCanvas : FrameworkElement
         nameof(BaseThickness),
         typeof(double),
         typeof(StrokeCanvas),
-        new FrameworkPropertyMetadata(2.2, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(2.2, FrameworkPropertyMetadataOptions.AffectsRender, OnInkStyleChanged));
 
     public static readonly DependencyProperty MaxThicknessProperty = DependencyProperty.Register(
         nameof(MaxThickness),
         typeof(double),
         typeof(StrokeCanvas),
-        new FrameworkPropertyMetadata(6.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(6.0, FrameworkPropertyMetadataOptions.AffectsRender, OnInkStyleChanged));
 
+    private static readonly DashStyle GuideDashStyle = CreateGuideDashStyle();
     private readonly List<InkPoint> _currentPoints = new();
     // 笔迹粗细按 0.25px 量化后缓存冻结 Pen：触摸采样率高时避免每个点都 new Pen + Freeze，
     // 显著减少高频书写时的对象分配与 GC 抖动。按画刷引用分组，主题切换时自动失效。
     private readonly Dictionary<int, Pen> _penCache = new();
     private Brush? _penCacheBrush;
+    // 已完成笔画的渲染结果缓存：每帧重画当前笔迹时不再逐段重放前面所有笔画；
+    // 集合变化或笔刷/粗细变化时作废重建。
+    private DrawingGroup? _committedDrawing;
+    // 米字格参考线的 DashStyle / Pen 缓存：手写时每一帧 OnRender 都复用，避免逐帧 new Pen + Freeze。
+    private Brush? _guidePenBrush;
+    private Pen? _guideCrossPen;
+    private Pen? _guideDiagonalPen;
     private bool _drawing;
     private int _nextStrokeId = 1;
     private INotifyCollectionChanged? _observedCollection;
@@ -127,10 +135,16 @@ public sealed class StrokeCanvas : FrameworkElement
         // 参考图的手写区有十字 + 对角辅助线：帮助判断字的中心与大小，不参与识别。
         if (GuideLineBrush is not null && ActualHeight > 40)
         {
-            var dash = new DashStyle(new double[] { 4, 4 }, 0);
-            var crossPen = new Pen(GuideLineBrush, 1) { DashStyle = dash };
-            crossPen.Freeze();
+            if (!ReferenceEquals(_guidePenBrush, GuideLineBrush) || _guideCrossPen is null || _guideDiagonalPen is null)
+            {
+                _guidePenBrush = GuideLineBrush;
+                _guideCrossPen = new Pen(GuideLineBrush, 1) { DashStyle = GuideDashStyle };
+                _guideCrossPen.Freeze();
+                _guideDiagonalPen = new Pen(GuideLineBrush, 1) { DashStyle = GuideDashStyle };
+                _guideDiagonalPen.Freeze();
+            }
 
+            var crossPen = _guideCrossPen;
             var centerY = Math.Round(ActualHeight / 2) + 0.5;
             var centerX = Math.Round(ActualWidth / 2) + 0.5;
             // 参考图是米字格：水平中线 + 竖直中线 + 两条对角虚线。
@@ -145,21 +159,35 @@ public sealed class StrokeCanvas : FrameworkElement
 
             if (ActualWidth > 120 && ActualHeight > 120)
             {
-                var diagonalPen = new Pen(GuideLineBrush, 1) { DashStyle = dash };
-                diagonalPen.Freeze();
-
                 drawingContext.PushOpacity(0.5);
-                drawingContext.DrawLine(diagonalPen, new Point(8, 8), new Point(ActualWidth - 8, ActualHeight - 8));
-                drawingContext.DrawLine(diagonalPen, new Point(ActualWidth - 8, 8), new Point(8, ActualHeight - 8));
+                drawingContext.DrawLine(_guideDiagonalPen, new Point(8, 8), new Point(ActualWidth - 8, ActualHeight - 8));
+                drawingContext.DrawLine(_guideDiagonalPen, new Point(ActualWidth - 8, 8), new Point(8, ActualHeight - 8));
                 drawingContext.Pop();
             }
         }
 
         if (Strokes is not null)
         {
-            foreach (var stroke in Strokes)
+            // 只有能收到集合变化通知时才缓存已完成笔画；静态集合每次直接绘制，避免缓存过期。
+            if (_observedCollection is not null)
             {
-                DrawStroke(drawingContext, stroke.Points);
+                var committed = _committedDrawing;
+                if (committed is null)
+                {
+                    committed = BuildCommittedDrawing();
+                }
+
+                if (committed is not null)
+                {
+                    drawingContext.DrawDrawing(committed);
+                }
+            }
+            else
+            {
+                foreach (var stroke in Strokes)
+                {
+                    DrawStroke(drawingContext, stroke.Points);
+                }
             }
         }
 
@@ -167,6 +195,43 @@ public sealed class StrokeCanvas : FrameworkElement
         {
             DrawStroke(drawingContext, _currentPoints);
         }
+    }
+
+    private DrawingGroup? BuildCommittedDrawing()
+    {
+        if (Strokes is null)
+        {
+            return null;
+        }
+
+        var group = new DrawingGroup();
+        using (var context = group.Open())
+        {
+            foreach (var stroke in Strokes)
+            {
+                DrawStroke(context, stroke.Points);
+            }
+        }
+
+        if (group.CanFreeze)
+        {
+            group.Freeze();
+        }
+
+        _committedDrawing = group;
+        return group;
+    }
+
+    private static DashStyle CreateGuideDashStyle()
+    {
+        var style = new DashStyle(new double[] { 4, 4 }, 0);
+        style.Freeze();
+        return style;
+    }
+
+    private static void OnInkStyleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        ((StrokeCanvas)d)._committedDrawing = null;
     }
 
     private void DrawStroke(DrawingContext drawingContext, IReadOnlyList<InkPoint> points)
@@ -390,6 +455,7 @@ public sealed class StrokeCanvas : FrameworkElement
             canvas._observedCollection = null;
         }
 
+        canvas._committedDrawing = null;
         if (e.NewValue is INotifyCollectionChanged collection)
         {
             canvas._observedCollection = collection;
@@ -401,6 +467,7 @@ public sealed class StrokeCanvas : FrameworkElement
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        _committedDrawing = null;
         InvalidateVisual();
     }
 }
