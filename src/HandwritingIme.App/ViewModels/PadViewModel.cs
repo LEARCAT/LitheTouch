@@ -747,14 +747,24 @@ public partial class PadViewModel : ObservableObject
     public event Action<double>? HeightChanged;
 
     private bool _layoutNotificationsPending;
+    private double _lastNotifiedWindowHeight = -1;
+    private double _lastNotifiedWindowWidth = -1;
 
     /// <summary>布局变化后统一刷新所有与区域 / 高度相关的绑定。</summary>
     private void OnLayoutChanged()
     {
         // 窗口高度同步给窗口本身（保证弹板第一帧不跳动）；
-        // 其余绑定通知合并到同一 UI 帧：一次模式切换会连续改动多个布局属性，
-        // 实测逐个同步通知约 44ms/次，合并后每帧只刷新一次，外观不变。
-        HeightChanged?.Invoke(TotalHeight);
+        // 一次模式切换会连续改动 InputMode / KeyboardFace / IsKeyboardVisible，
+        // 这里按值去重，避免同一高度触发多次 SetWindowPos 拖慢切换。
+        var height = TotalHeight;
+        var width = PadWidth;
+        if (Math.Abs(height - _lastNotifiedWindowHeight) > 0.01
+            || Math.Abs(width - _lastNotifiedWindowWidth) > 0.01)
+        {
+            _lastNotifiedWindowHeight = height;
+            _lastNotifiedWindowWidth = width;
+            HeightChanged?.Invoke(height);
+        }
         if (_layoutNotificationsPending)
         {
             return;
