@@ -327,6 +327,7 @@ public partial class FloatingBallWindow : Window
             return;
         }
 
+        var hadHwndCapture = _dragHwndCaptured;
         _dragging = false;
         _dragHwndCaptured = false;
         if (Mouse.Captured is not null)
@@ -334,7 +335,7 @@ public partial class FloatingBallWindow : Window
             Mouse.Capture(null);
         }
 
-        if (releaseCapture)
+        if (releaseCapture && hadHwndCapture)
         {
             NativeMethods.ReleaseCapture();
         }
