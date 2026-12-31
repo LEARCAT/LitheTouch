@@ -131,6 +131,15 @@ public sealed class TrayService : IDisposable
         }
     }
 
+    /// <summary>关闭托盘右键菜单：退出前先收起 Popup，避免与 TaskbarIcon 销毁竞态。</summary>
+    public void CloseMenu()
+    {
+        if (_icon.ContextMenu is ContextMenu menu && menu.IsOpen)
+        {
+            menu.IsOpen = false;
+        }
+    }
+
     /// <summary>显示 / 隐藏托盘图标；隐藏后仍可用热键与悬浮球。</summary>
     public void SetTrayVisible(bool visible)
     {
@@ -273,6 +282,15 @@ public sealed class TrayService : IDisposable
         }
 
         _disposed = true;
+
+        try
+        {
+            CloseMenu();
+        }
+        catch (Exception)
+        {
+            // 退出路径忽略。
+        }
 
         try
         {
