@@ -179,10 +179,10 @@ public partial class PadViewModel : ObservableObject
     private bool _autoRecognize = true;
 
     [ObservableProperty]
-    private double _padWidth = 560;
+    private double _padWidth = 480;
 
     [ObservableProperty]
-    private double _padHeight = 300;
+    private double _padHeight = 360;
 
     [ObservableProperty]
     private bool _isSpeechRecording;
