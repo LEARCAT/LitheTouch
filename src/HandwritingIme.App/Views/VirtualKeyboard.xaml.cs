@@ -213,6 +213,8 @@ public partial class VirtualKeyboard : UserControl
     /// 不再反复创建 60+ Button/TextBlock；风格对象进入键，换肤后立即失效重建。
     /// </summary>
     private readonly Dictionary<KeyboardVisualKey, Grid> _gridCache = new();
+    private readonly Queue<KeyboardVisualKey> _gridCacheOrder = new();
+    private const int GridCacheLimit = 48;
 
     private readonly record struct KeyboardVisualKey(
         VirtualKeyboardLayout Layout,
@@ -537,16 +539,18 @@ public partial class VirtualKeyboard : UserControl
 
         if (!_gridCache.TryGetValue(cacheKey, out var grid))
         {
-            // 缓存上限：覆盖预热的多套常见模式 + 若干拉伸尺寸，超限即清空，避免长期占用内存。
-            if (_gridCache.Count > 48)
+            // 缓存上限：按加入顺序淘汰最旧的一项，而不是整表清空。
+            // 拖动缩放时每帧尺寸都在变，全清会把预热好的常用面一并丢掉、下一轮又全部重建。
+            while (_gridCache.Count >= GridCacheLimit && _gridCacheOrder.Count > 0)
             {
-                _gridCache.Clear();
+                _gridCache.Remove(_gridCacheOrder.Dequeue());
             }
 
             // 符号页固定 4 行符号 + 1 行功能键，整块布局与其它面一致：不滚动、不裁切，
             // ◀▶ 一次翻一页（4 行），小面板下压缩键高放全。触摸上下滑动按页翻，不再有半截按键。
             grid = BuildGridWindow(page, 0, rows, keyHeight, gap, contentWidth, unit, units, spec, context);
             _gridCache[cacheKey] = grid;
+            _gridCacheOrder.Enqueue(cacheKey);
         }
 
         if (previewOnly)

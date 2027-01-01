@@ -254,9 +254,9 @@ public partial class App : Application
             AutoStartService.Apply(false);
         }
 
-        ApplyTheme(_settings.Theme);
+        // 先确定按键皮肤，再解析「自动」主题：皮肤字典只定义 Skin* 资源名，
+        // 不依赖主题字典先加载；按顺序各应用一次，避免启动时重复重建自动配色。
         ApplyKeyStyle(_settings.KeyStyle);
-        // 「自动」主题依赖按键样式，必须在皮肤确定后重新解析一次。
         ApplyTheme(_settings.Theme);
         AccentColorService.Apply(_settings.IconTone);
 

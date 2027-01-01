@@ -122,6 +122,11 @@ public static class VirtualKeyboardLayouts
     /// false 显示小写字母、标签「小写」。用户要求大小写以这个键为准，忽略物理 CapsLock / Shift。
     /// </summary>
     public static VirtualKeyboardPage BuildLetters(bool shift = false, bool? englishWordMode = null, bool englishUpper = false)
+        => !shift && englishWordMode is null && !englishUpper
+            ? DefaultLettersPage
+            : BuildLettersCore(shift, englishWordMode, englishUpper);
+
+    private static VirtualKeyboardPage BuildLettersCore(bool shift, bool? englishWordMode, bool englishUpper)
     {
         // 拼音面保留「分词」；英文单词面保留「单词」（单词模式由「英文·中」双击进入）；
         // 英文直上屏面改为「小写 / 大写」切换键（大小写以本键为准）。
@@ -167,7 +172,9 @@ public static class VirtualKeyboardLayouts
     /// 9 键 T9：2-9 对应字母组（键面显示 ABC…WXYZ，编码仍是 2..9），空格在底行；
     /// 参考图分区：左列竖排标点、3 列字母组、右列 ⌫ / 重输 / ?! / 回车，4 行。
     /// </summary>
-    public static VirtualKeyboardPage BuildNineKey()
+    public static VirtualKeyboardPage BuildNineKey() => DefaultNineKeyPage;
+
+    private static VirtualKeyboardPage BuildNineKeyCore()
     {
         // 参考图（第 14 张）：4 行 × 5 列——最左竖排标点列（前三行）、3 列字母组、
         // 最右功能列（⌫ / 重输 / ?! / 回车），底行 符号 · 中·英 · 空格 · ，.!12 · 回车。
@@ -210,6 +217,11 @@ public static class VirtualKeyboardLayouts
     /// <param name="returnLabel">返回键文字，统一为「返回」。</param>
     /// <param name="returnTarget">保留参数以兼容旧调用；实际目标面由 ViewModel 记住进入前的面并还原。</param>
     public static VirtualKeyboardPage BuildNumbers(string returnLabel = "返回", string returnTarget = "Letters")
+        => returnLabel == "返回"
+            ? DefaultNumbersPage
+            : BuildNumbersCore(returnLabel);
+
+    private static VirtualKeyboardPage BuildNumbersCore(string returnLabel)
     {
         // 参考图（用户 2026-12-14 截图）：4 行 × 5 列；列宽权重 30 / 34 / 34 / 34 / 29。
         // 左列跨前三行堆四个运算符，10 个数字键仍是直接上屏，不走拼音候选。
@@ -242,7 +254,9 @@ public static class VirtualKeyboardLayouts
     /// 5 行与其他面同高；每行权重合计相同（120），切面时列宽不跳动。
     /// 比例取自参考图：笔画键 2.4 键宽、标点键 2 键宽、底行空格 / 上屏各 4 键宽。
     /// </summary>
-    public static VirtualKeyboardPage BuildStrokes()
+    public static VirtualKeyboardPage BuildStrokes() => DefaultStrokesPage;
+
+    private static VirtualKeyboardPage BuildStrokesCore()
     {
         // 参考图（第 3 张）：4 行 × 6 列（A 竖排标点 / B C D 笔画区 / 空档 / E 功能列）。
         // 列宽实测换算：30 / 35 / 27 / 26 / 空档 20 / 28。
@@ -280,6 +294,15 @@ public static class VirtualKeyboardLayouts
         return new VirtualKeyboardPage(VirtualKeyboardLayout.Strokes, "五笔画", rows);
     }
 
+    // 默认参数的键盘页都是不可变 record：布局规划 / 尺寸自适应每帧都会读取它们，
+    // 缓存后不再反复创建 37+ 个键对象与多行 List（拖动缩放时的 GC 抖动来源）。
+    // 声明位于上述共享静态键之后，保证静态初始化顺序正确。
+    private static readonly VirtualKeyboardPage DefaultLettersPage = BuildLettersCore(false, null, false);
+    private static readonly VirtualKeyboardPage DefaultNineKeyPage = BuildNineKeyCore();
+    private static readonly VirtualKeyboardPage DefaultNumbersPage = BuildNumbersCore("返回");
+    private static readonly VirtualKeyboardPage DefaultStrokesPage = BuildStrokesCore();
+    private static readonly VirtualKeyboardPage DefaultSymbolsPage = BuildSymbolsCore(0, 0, "返回", "Letters", false);
+
     /// <summary>
     /// 标点 / 符号面板：一个分类的全部符号铺成 6 列 × N 行，放在垂直滚动区里连续滚动
     /// （触摸上下滑动可在任意一行停住，而不是翻页）；底部固定 1 行 6 个功能键。
@@ -291,6 +314,16 @@ public static class VirtualKeyboardLayouts
         string returnLabel = "返回",
         string returnTarget = "Letters",
         bool english = false)
+        => categoryIndex == 0 && symbolPageIndex == 0 && returnLabel == "返回" && !english
+            ? DefaultSymbolsPage
+            : BuildSymbolsCore(categoryIndex, symbolPageIndex, returnLabel, returnTarget, english);
+
+    private static VirtualKeyboardPage BuildSymbolsCore(
+        int categoryIndex,
+        int symbolPageIndex,
+        string returnLabel,
+        string returnTarget,
+        bool english)
     {
         var category = NmCompat.Clamp(categoryIndex, 0, SymbolPageCount - 1);
         // 英文模式的「常用符号」分类用西文半角符号表；其余分类保持原样。

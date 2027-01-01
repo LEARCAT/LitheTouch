@@ -252,23 +252,52 @@ public partial class PadViewModel : ObservableObject
     /// <summary>诊断日志输出（App 注入，写入 error.log）。</summary>
     public Action<string>? DiagnosticLog { get; set; }
 
+    /// <summary>布局规划的参数快照：一次布局通知和 WPF 绑定会读取 Layout 派生属性十几次，
+    /// 输入未变时直接复用上一次结果，避免每帧重复生成整页键盘布局对象。</summary>
+    private (InputMode Mode, PadKeyboardFace Face, bool Visible, KeyboardKeySize KeySize,
+        bool Speech, double ContentHeight, double Width) _layoutCacheKey;
+    private PadLayout? _layoutCache;
+    private bool _layoutCacheValid;
+
     /// <summary>
     /// 当前布局规划结果：可见区域集合 + 各行高度。
     /// 内容区（画布 / 虚拟键盘）高度由全局面板高度 <see cref="PadHeight"/> 扣除固定行得出，
     /// 因此所有输入模式共用同一套尺寸，切换模式不再跳变、都随右下角拉伸。
     /// </summary>
-    public PadLayout Layout => PadLayoutPlanner.Plan(
-        InputMode,
-        KeyboardFace,
-        IsKeyboardVisible,
-        KeyboardKeySize,
-        // 语音录音 / 结果评审都挂在画布区，非手写模式也要临时借出这块高度。
-        IsSpeechActive || HasSpeechReview,
-        ContentAreaHeight,
-        // 键盘几何按面板宽度自适应（窗口拉宽 → 键宽变大）。
-        PanelWidth,
-        // 键盘纵向也贴合面板：用同一块内容区高度反推键高，实现“按键自动匹配面板”。
-        ContentAreaHeight);
+    public PadLayout Layout
+    {
+        get
+        {
+            var key = (
+                Mode: InputMode,
+                Face: KeyboardFace,
+                Visible: IsKeyboardVisible,
+                KeySize: KeyboardKeySize,
+                // 语音录音 / 结果评审都挂在画布区，非手写模式也要临时借出这块高度。
+                Speech: IsSpeechActive || HasSpeechReview,
+                ContentHeight: ContentAreaHeight,
+                // 键盘几何按面板宽度自适应（窗口拉宽 → 键宽变大）。
+                Width: PanelWidth);
+
+            if (!_layoutCacheValid || _layoutCacheKey != key || _layoutCache is null)
+            {
+                _layoutCacheKey = key;
+                _layoutCache = PadLayoutPlanner.Plan(
+                    key.Mode,
+                    key.Face,
+                    key.Visible,
+                    key.KeySize,
+                    key.Speech,
+                    key.ContentHeight,
+                    key.Width,
+                    // 键盘纵向也贴合面板：用同一块内容区高度反推键高，实现“按键自动匹配面板”。
+                    key.ContentHeight);
+                _layoutCacheValid = true;
+            }
+
+            return _layoutCache;
+        }
+    }
 
     /// <summary>
     /// 键盘可用宽度 = 窗口宽度扣掉外框（1px 边框 ×2 + 10 DIP 内边距 ×2）。
