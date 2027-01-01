@@ -9,13 +9,17 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
-; 默认装到 D:\LitheSoft\LitheTouch；旧目录 D:\LitheTouch 已安装时沿用，无可用 D 盘回退用户目录。
+; 默认装到 D:\LitheSoft\LitheTouch；已在旧目录 D:\LitheTouch 安装的升级时沿用旧路径，没有 D 盘时回退到 %LOCALAPPDATA%\Programs\LitheSoft\LitheTouch。
 DefaultDirName={code:GetDefaultInstallDir}
+; 让上面的默认值真正生效：不沿用旧安装目录（旧版曾装在 %LOCALAPPDATA%）。
+UsePreviousAppDir=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-; 主程序 manifest 声明 requireAdministrator，安装包同样默认请求管理员权限，
-; 避免覆盖升级时旧版卸载与文件替换失败（DeleteFile 错误 5），并避免启动时二次 UAC。
+; 主程序 manifest 声明 requireAdministrator（向管理员进程上屏需要同完整性级别），
+; 安装包同样默认请求管理员权限：覆盖升级时能顺利卸载 HKLM 旧版、结束旧进程并替换受保护文件，
+; 启动主程序时也不会再弹第二次 UAC。Win7 不兼容提示已由 app.manifest 的 supportedOS 解决。
 PrivilegesRequired=admin
+ArchitecturesInstallIn64BitMode=x64
 UsedUserAreasWarning=no
 OutputDir=..\artifacts\installer
 OutputBaseFilename=LitheTouchSetup-{#AppVersion}
@@ -24,7 +28,10 @@ OutputBaseFilename=LitheTouchSetup-{#AppVersion}
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
+; 安装程序图标与软件本身一致（普鲁士蓝默认 logo app.ico，#003153）。
+SetupIconFile=..\src\HandwritingIme.App\Assets\app.ico
 UninstallDisplayName={#AppName} {#AppVersion}
+UninstallDisplayIcon={app}\{#AppExeName}
 AllowNoIcons=yes
 LicenseFile=
 
@@ -42,17 +49,17 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; net48 不是单文件：主程序 DLL / 配置 / Microsoft.Ink.dll 必须一起安装。
-Source: "..\artifacts\publish-final\*.*"; DestDir: "{app}"; Flags: ignoreversion
-; Whisper.net 本地识别原生运行时：只打包 Windows RID。
-Source: "..\artifacts\publish-final\runtimes\win-x86\*"; DestDir: "{app}\runtimes\win-x86"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\artifacts\publish-final\runtimes\win-x64\*"; DestDir: "{app}\runtimes\win-x64"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\artifacts\publish-final\runtimes\win-arm\*"; DestDir: "{app}\runtimes\win-arm"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\artifacts\publish-final\runtimes\win-arm64\*"; DestDir: "{app}\runtimes\win-arm64"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish\*.*"; DestDir: "{app}"; Flags: ignoreversion
+; Whisper.net 本地识别原生运行时：只打包 Windows RID，避免把 Linux/macOS 的 so/dylib 装进安装包。
+Source: "..\artifacts\publish\runtimes\win-x86\*"; DestDir: "{app}\runtimes\win-x86"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish\runtimes\win-x64\*"; DestDir: "{app}\runtimes\win-x64"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish\runtimes\win-arm\*"; DestDir: "{app}\runtimes\win-arm"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\artifacts\publish\runtimes\win-arm64\*"; DestDir: "{app}\runtimes\win-arm64"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [InstallDelete]
 ; 安装新文件前清空目标目录里的旧版残留（旧版有、新版已移除的文件/子目录）。
 ; 配合下方 PrepareToInstall 的静默卸载，保证每次覆盖安装/升级后目录都是纯净的。
-; 用户数据（设置 / 用户词频 / 授权）在 %APPDATA%\LitheTouch，不在 {app}，不会被删除。
+; 用户数据（设置、词频、授权）在 %APPDATA%\LitheTouch，不在 {app}，不会被删除。
 Type: filesandordirs; Name: "{app}\*"
 
 [Icons]
@@ -61,7 +68,8 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
-; 安装程序已请求管理员权限，runascurrentuser 继承同一提权令牌启动主程序，避免 CreateProcess 740。
+; 安装程序已请求管理员权限，runascurrentuser 继承同一提权令牌启动主程序，
+; 既避免 CreateProcess 740 错误，也不会再弹第二次 UAC。
 ; 全新安装保留「立即运行」勾选；升级安装完成后自动启动（版本提示见 CurPageChanged）。
 ; 升级分支不加 skipifsilent：静默升级（在线更新）也由安装包按 {app} 兜底拉起新版，
 ; 助手检测到已运行便不会重复启动，避免更新完成后软件不自启或双开。
@@ -85,6 +93,10 @@ Type: filesandordirs; Name: "{app}"
 const
   LitheUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6B9E3A8E-4D4C-4B7A-9F31-D5A2E6F0C7B1}_is1';
   LitheExeName = 'LitheTouch.exe';
+
+{ 取得当前安装/卸载进程 PID，用于排除安装程序自身。 }
+function GetCurrentProcessId: Integer;
+external 'GetCurrentProcessId@kernel32.dll stdcall';
 
 var
   UpgradeDetected: Boolean;
@@ -127,21 +139,88 @@ begin
   Result := S;
 end;
 
-{ 精确结束旧主程序，不能用 taskkill /F /T /IM LitheTouch.exe：
-  更新助手与旧主程序同名，全量结束会把助手及它启动的安装进程一起杀掉，
-  导致安装完成后无人拉起新版。用户手动卸载（无 OLDPID）时才回退全量结束。 }
+{ 列出所有名为 LitheTouch.exe 的进程 PID（空格分隔，已排除安装程序自身）。
+  tasklist /FO CSV /NH 的第二列是 PID，例如 "LitheTouch.exe","1234","Console","1","12,345 K"。
+  中文 Win7 上会话名与提示文案会本地化，因此只按 CSV 列位置解析，不依赖任何文字。 }
+function ListOldMainPids(const SelfPid: String): String;
+var
+  ListFile, Line, Pid: String;
+  Lines: TStringList;
+  I, P1, P2, ErrorCode: Integer;
+begin
+  Result := '';
+  ListFile := ExpandConstant('{tmp}\litetouch_tasklist.tmp');
+  DeleteFile(ListFile);
+  if not Exec(ExpandConstant('{sys}\cmd.exe'),
+       '/C ' + ExpandConstant('{sys}\tasklist.exe') +
+       ' /FI "IMAGENAME eq ' + LitheExeName + '" /FO CSV /NH > "' + ListFile + '"',
+       '', SW_HIDE, ewWaitUntilTerminated, ErrorCode) then
+    Exit;
+  if not FileExists(ListFile) then
+    Exit;
+
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(ListFile);
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Line := Trim(Lines[I]);
+      { 跳过空行与「信息: 没有运行的任务...」等非 CSV 行 }
+      if (Line = '') or (Line[1] <> '"') then
+        Continue;
+      P1 := Pos('","', Line);
+      if P1 = 0 then
+        Continue;
+      P2 := Pos('","', Copy(Line, P1 + 3, Length(Line)));
+      if P2 = 0 then
+        Continue;
+      Pid := Copy(Line, P1 + 3, P2 - 1);
+      if (Pid <> '') and (Pid <> SelfPid) then
+        Result := Result + Pid + ' ';
+    end;
+  finally
+    Lines.Free;
+  end;
+  DeleteFile(ListFile);
+end;
+
+{ 精确结束旧主程序，绝不使用 taskkill 的 /T（结束进程树）与 /IM 全量匹配：
+  Win7 覆盖安装时，若安装程序或更新助手是在正在运行的手写板进程树内启动的，
+  /T 会沿进程树把安装程序自己也一起终止，表现为「关闭手写板时安装程序也退出」。
+  这里按 PID 逐个结束，并显式排除安装程序自身 PID，保证安装流程不被中断。 }
 procedure TerminateOldMainProcess;
 var
-  OldPid: String;
-  ErrorCode: Integer;
+  OldPid, SelfPid, Pids, Pid: String;
+  NextSpace, ErrorCode: Integer;
 begin
+  SelfPid := IntToStr(GetCurrentProcessId);
   OldPid := OldPidParam;
   if OldPid <> '' then
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /PID ' + OldPid,
-         '', SW_HIDE, ewWaitUntilTerminated, ErrorCode)
-  else
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ' + LitheExeName,
-         '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+  begin
+    if OldPid <> SelfPid then
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /PID ' + OldPid,
+           '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    Exit;
+  end;
+
+  Pids := ListOldMainPids(SelfPid);
+  while Pids <> '' do
+  begin
+    NextSpace := Pos(' ', Pids);
+    if NextSpace = 0 then
+    begin
+      Pid := Pids;
+      Pids := '';
+    end
+    else
+    begin
+      Pid := Copy(Pids, 1, NextSpace - 1);
+      Pids := Trim(Copy(Pids, NextSpace + 1, Length(Pids)));
+    end;
+    if Pid <> '' then
+      Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /PID ' + Pid,
+           '', SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+  end;
 end;
 
 function OldLitheInstallExists: Boolean;
@@ -156,7 +235,9 @@ end;
   但目标目录仍存在受保护/被占用的旧文件，同样需要提权卸载并结束旧进程。 }
 function OldInstallFilesExist: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\' + LitheExeName));
+  Result := FileExists('D:\LitheSoft\LitheTouch\' + LitheExeName) or
+            FileExists('D:\LitheTouch\' + LitheExeName) or
+            FileExists(ExpandConstant('{app}\' + LitheExeName));
 end;
 
 function ExistingLitheInstall: Boolean;
@@ -267,33 +348,40 @@ begin
       '新版本已自动启动，原有设置与词频已保留。';
 end;
 
-function HasDotNet8DesktopAt(RootKey: Integer; const Path: String): Boolean;
-var
-  Names: TArrayOfString;
-  I: Integer;
+{ 安装 / 卸载结束后通知 Shell 刷新图标缓存：同名 exe 被新版本覆盖时，
+  Windows 会沿用旧图标缓存，表现为「图标没替换」。SHCNE_ASSOCCHANGED 让
+  资源管理器重新读取 exe 内嵌图标，无需手动重启资源管理器或注销。 }
+procedure SHChangeNotify(wEventId: Integer; uFlags: Integer; dwItem1: Integer; dwItem2: Integer);
+external 'SHChangeNotify@shell32.dll stdcall';
+
+const
+  SHCNE_ASSOCCHANGED = $08000000;
+  SHCNF_IDLIST = $0000;
+
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  Result := False;
-  if not RegGetSubkeyNames(RootKey, Path, Names) then
-    Exit;
-  for I := 0 to GetArrayLength(Names) - 1 do
+  if CurStep = ssPostInstall then
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, 0, 0);
+end;
+
+{ 必须在用户点「是」确认卸载之后才退出主程序——不能放在 InitializeUninstall，
+  否则确认框弹出前就杀进程，用户点「否」取消了也会被误关。
+  usUninstall 步骤在确认之后、删除文件之前触发，正是要求的时机。
+  主程序 manifest 声明 requireAdministrator，文件被占用时 Inno 无法删除 exe，
+  会留下整个安装文件夹；这里以同权限按 PID 结束旧主程序并等待句柄释放，
+  不使用 /T 进程树终止，避免误杀安装或卸载进程自身。 }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
   begin
-    if Pos('8.', Names[I]) = 1 then
-    begin
-      Result := True;
-      Exit;
-    end;
+    { 在线更新时只结束旧主程序 PID，不误杀更新助手；手动卸载时全量结束。 }
+    TerminateOldMainProcess;
+    { 给进程退出与文件句柄释放留出时间，避免紧接着删文件时仍被占用。 }
+    Sleep(1200);
   end;
 end;
 
-function IsDotNet8DesktopInstalled: Boolean;
-begin
-  Result :=
-    HasDotNet8DesktopAt(HKLM, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64\shared\Microsoft.WindowsDesktop.App') or
-    HasDotNet8DesktopAt(HKLM, 'SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64\shared\Microsoft.WindowsDesktop.App') or
-    HasDotNet8DesktopAt(HKLM, 'SOFTWARE\dotnet\Setup\InstalledVersions\x86\shared\Microsoft.WindowsDesktop.App');
-end;
-
-{ 检测目标目录是否可写，避免无写权限时装到 D 盘被拒。 }
+{ 用户级安装时检测目标目录是否可写，避免 Win7 标准账户装到 D 盘根目录被拒。 }
 function CanWriteToDir(const Dir: String): Boolean;
 var
   TestFile: String;
@@ -306,11 +394,12 @@ begin
   Result := True;
 end;
 
-{ 默认安装目录：优先 D:\LitheSoft\LitheTouch；旧目录已安装时沿用，无可用 D 盘回退用户目录。 }
+{ 默认安装目录：优先 D:\LitheSoft\LitheTouch；已在旧目录 D:\LitheTouch 安装的升级时沿用旧路径，
+  避免出现两份安装；没有可用 D 盘时回退到用户目录，保证仍可直接安装。 }
 function GetDefaultInstallDir(Param: String): String;
 begin
   if DirExists('D:\LitheTouch') and CanWriteToDir('D:\LitheTouch') and
-     FileExists('D:\LitheTouch\{#AppExeName}') then
+     FileExists('D:\LitheTouch\' + LitheExeName) then
     Result := 'D:\LitheTouch'
   else if DirExists('D:\LitheSoft\LitheTouch') then
   begin
@@ -325,22 +414,43 @@ begin
     Result := ExpandConstant('{localappdata}\Programs\LitheSoft\LitheTouch');
 end;
 
+{ Win7 兼容：目标框架是 .NET Framework 4.8（Release >= 528040）。
+  32 位安装进程在 64 位系统上读 HKLM 会被重定向到 32 位视图，正好对应 Framework 注册表位置。 }
+function IsDotNet48Installed: Boolean;
+var
+  Release: Cardinal;
+begin
+  Result := False;
+  if RegQueryDWordValue(HKLM,
+       'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full',
+       'Release', Release) then
+    Result := Release >= 528040;
+
+  if (not Result) and IsWin64 then
+  begin
+    if RegQueryDWordValue(HKLM64,
+         'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full',
+         'Release', Release) then
+      Result := Release >= 528040;
+  end;
+end;
+
 function InitializeSetup: Boolean;
 var
   ErrorCode: Integer;
 begin
-  if IsDotNet8DesktopInstalled then
+  if IsDotNet48Installed then
   begin
     Result := True;
     Exit;
   end;
 
-  if MsgBox('未检测到 .NET 8 桌面运行时。' + #13#10 +
-            '请先安装 .NET 8 Desktop Runtime（x64），再运行本安装程序。' + #13#10 +
+  if MsgBox('未检测到 .NET Framework 4.8。' + #13#10 +
+            '请先安装 .NET Framework 4.8（Win7 SP1 及以上均支持），再运行本安装程序。' + #13#10 +
             '现在打开下载页面吗？',
             mbConfirmation, MB_YESNO) = IDYES then
   begin
-    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet/8.0', '', '',
+    ShellExec('open', 'https://dotnet.microsoft.com/download/dotnet-framework/net48', '', '',
       SW_SHOWNORMAL, ewNoWait, ErrorCode);
   end;
 

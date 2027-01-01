@@ -47,7 +47,7 @@ public static class UpdateHelper
             install.AddArgument("/SP-");
             install.AddArgument("/SUPPRESSMSGBOXES");
             // 传旧主进程 PID，让安装包只结束旧实例：
-            // 助手与旧主程序同名 LitheTouch.exe，若不传则 taskkill /IM 会连带杀掉助手和安装进程。
+            // 若助手回退为与主程序同名，可据此精确区分，避免误判进程身份。
             if (parentPid > 0)
             {
                 install.AddArgument($"/OLDPID={parentPid}");
@@ -127,7 +127,8 @@ public static class UpdateHelper
 
     private static IEnumerable<string?> EnumerateCandidates(string? preferred)
     {
-        // 安装程序写入的卸载注册表键最权威：官方版在 D:\LitheTouch，社区版在 %LOCALAPPDATA%。
+        // 安装程序写入的卸载注册表键最权威：官方版在 D:\LitheSoft\LitheTouch（旧版可能在 D:\LitheTouch），
+        // 社区版在 %LOCALAPPDATA%。
         foreach (var path in FromUninstallRegistry())
         {
             yield return path;

@@ -306,10 +306,10 @@ public sealed class UpdateService
         string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
 
     /// <summary>
-    /// 用同目录硬链接给更新助手起一个独立进程名。安装与旧版卸载都会执行
-    /// taskkill /F /T /IM LitheTouch.exe，若助手同名会被连带杀掉（含它启动的安装进程），
-    /// 导致安装后无人拉起新版；硬链接与 exe 共享内容、同目录 DLL 依赖不变，
-    /// 清空安装目录时会被一并删除。文件系统不支持时回退原 exe。
+    /// 用同目录硬链接给更新助手起一个独立进程名。安装与旧版卸载都会结束
+    /// 名为 LitheTouch.exe 的旧主程序，助手若同名会增加被误判与文件占用的风险；
+    /// 硬链接与 exe 共享内容、同目录 DLL 依赖不变，清空安装目录时会被一并删除。
+    /// 文件系统不支持时回退原 exe。
     /// </summary>
     private static string EnsureHelperExe(string exe)
     {
