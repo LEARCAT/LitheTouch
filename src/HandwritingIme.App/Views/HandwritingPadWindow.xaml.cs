@@ -25,7 +25,7 @@ public partial class HandwritingPadWindow : Window
     private HwndSource? _source;
     private bool _allowClose;
 
-    // 自由拖拽：模式条 / 工具栏空白处按住即可移动面板。
+    // 移动面板：只有顶部模式条可拖动（模式条隐藏时由面板空白处兜底），避免手写时误拖。
     private bool _dragging;
     private bool _dragMoved;
     private int _dragStartCursorX;
@@ -859,7 +859,15 @@ public partial class HandwritingPadWindow : Window
     }
 
     private void OnPanelTouchDown(object sender, TouchEventArgs e)
-        => TryBeginTouchDrag(sender, e, requireBlankSurface: true);
+    {
+        // 模式条可见时只允许顶栏拖动，避免手写 / 触摸候选时误拖面板。
+        if (_viewModel.ShowsModeBar)
+        {
+            return;
+        }
+
+        TryBeginTouchDrag(sender, e, requireBlankSurface: true);
+    }
 
     private void OnDragHandleTouchDown(object sender, TouchEventArgs e)
         => TryBeginTouchDrag(sender, e, requireBlankSurface: false);
@@ -1113,12 +1121,12 @@ public partial class HandwritingPadWindow : Window
     }
 
     /// <summary>
-    /// 面板任意边框 / 空白处按住左键即可整体拖动（手写模式没有模式条，所以把拖动区扩到整个面板）。
-    /// 点击画布、按钮、缩略图等交互控件时不接管，保证书写与按键正常。
+    /// 模式条隐藏时的兜底拖动：仅此时允许按住面板边框 / 空白处整体拖动。
+    /// 模式条可见时只接受顶栏发起的拖动，避免手写或点候选时误拖面板。
     /// </summary>
     private void OnPanelMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.Handled || e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
+        if (_viewModel.ShowsModeBar || e.Handled || e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
         {
             return;
         }
@@ -1179,10 +1187,16 @@ public partial class HandwritingPadWindow : Window
         return false;
     }
 
-    /// <summary>模式条 / 工具栏按下：开始拖动面板（空白处，不影响按钮点击）。</summary>
+    /// <summary>模式条按下：只有空白处才拖动面板，按钮与文字页签仍按点击处理。</summary>
     private void OnDragHandleMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
+        if (e.Handled || e.ChangedButton != MouseButton.Left || e.StylusDevice is not null)
+        {
+            return;
+        }
+
+        // 齿轮、模式页签、关闭等按钮 / 文字控件不发起拖动。
+        if (FindButtonAncestor(e.OriginalSource as DependencyObject) is not null)
         {
             return;
         }

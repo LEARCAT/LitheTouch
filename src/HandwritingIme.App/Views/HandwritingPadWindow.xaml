@@ -633,6 +633,7 @@
                 <!-- 顶栏：⚙ 拼音 手写 笔画 数字 ✕（手写 / 键盘模式都显示，与多文一致） -->
                 <Grid Grid.Row="0"
                       Visibility="{Binding ShowsModeBar, Converter={StaticResource BoolToVisibility}}"
+                      Background="Transparent"
                       MouseLeftButtonDown="OnDragHandleMouseDown"
                       TouchDown="OnDragHandleTouchDown">
                     <Grid.ColumnDefinitions>
