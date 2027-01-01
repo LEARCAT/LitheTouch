@@ -15,6 +15,7 @@ public static class InjectionPolicy
     public const string ReasonElevatedTarget = "目标窗口以管理员权限运行，SendInput 会被 UIPI 拦截，改用剪贴板";
     public const string ReasonSendInput = "使用 SendInput 直接注入 Unicode 字符";
     public const string ReasonAutoClipboard = "自动选择：剪贴板粘贴（兼容自绘输入框，通用通道）";
+    public const string ReasonClipboardHijacked = "剪贴板内容被远程同步程序改写，已自动改用 SendInput 直接注入";
 
     /// <summary>
     /// 空字符串没有上屏价值；但空格 / 换行是合法文本（按空格键就是输入一个空格），

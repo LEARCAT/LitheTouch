@@ -226,7 +226,13 @@ public sealed class TextCommitService
 
         var outcome = plan.Channel == InjectionChannel.SendInput
             ? await InjectWithSendInputAsync(text, effectiveMethod, plan, cancellationToken).ConfigureAwait(true)
-            : await InjectWithClipboardAsync(text, plan, cancellationToken).ConfigureAwait(true);
+            // Auto 模式下允许在剪贴板被远程同步代理改写时回退 SendInput Unicode 注入；
+            // Java AWT 目标忽略 VK_PACKET，且已有专门的注入节流保护，不参与此回退。
+            : await InjectWithClipboardAsync(
+                text,
+                plan,
+                allowUnicodeFallback: effectiveMethod == InjectionMethod.Auto && !CurrentTarget.IsAwtWindow,
+                cancellationToken).ConfigureAwait(true);
 
         // 读回仅作日志观测，不改道：自绘控件（微信 Qt）读回极不可靠，之前读到非空但
         // 不含注入文字时自动改道，会在面板已被收起的情况下再注入一次，造成重复字 / 时序
@@ -386,8 +392,9 @@ public sealed class TextCommitService
         if (method == InjectionMethod.Auto)
         {
             // SendInput 被拒绝（UIPI / 受保护进程）时自动回退剪贴板。
+            // 不再允许剪贴板再回退 SendInput，避免两条通道互相弹跳。
             var fallbackPlan = new InjectionPlan(InjectionChannel.Clipboard, InjectionPolicy.ReasonSendInputFailed);
-            return await InjectWithClipboardAsync(text, fallbackPlan, cancellationToken).ConfigureAwait(true);
+            return await InjectWithClipboardAsync(text, fallbackPlan, allowUnicodeFallback: false, cancellationToken).ConfigureAwait(true);
         }
 
         return new InjectionOutcome(false, InjectionChannel.SendInput, "SendInput 注入失败（可能被目标窗口的权限级别拦截）");
@@ -396,11 +403,21 @@ public sealed class TextCommitService
     private async Task<InjectionOutcome> InjectWithClipboardAsync(
         string text,
         InjectionPlan plan,
+        bool allowUnicodeFallback,
         CancellationToken cancellationToken)
     {
         if (!await TrySetClipboardAsync(text, cancellationToken).ConfigureAwait(true))
         {
             return new InjectionOutcome(false, InjectionChannel.Clipboard, "剪贴板被其他程序占用，写入失败");
+        }
+
+        // 只对含中文等非 ASCII 文本做读回校验：Linux 向日葵的跨设备剪贴板同步会在
+        // UTF-8 ↔ UTF-16 转换或反向回写时覆盖刚写入的剪贴板，Ctrl+V 便粘不出汉字。
+        // 一旦读回内容不一致，就不再发 Ctrl+V，直接回退 SendInput 注入 Unicode。
+        var guardClipboard = allowUnicodeFallback && ClipboardGuard.NeedsVerification(text);
+        if (guardClipboard && !IsClipboardIntact(text))
+        {
+            return await FallbackToUnicodeAsync(text, cancellationToken).ConfigureAwait(true);
         }
 
         RestoreTargetForeground();
@@ -428,12 +445,49 @@ public sealed class TextCommitService
             RestoreTargetForeground();
         }
 
+        // 前台恢复 / 稳定等待期间同步代理可能延迟回写，发送 Ctrl+V 前再确认一次。
+        if (guardClipboard && !IsClipboardIntact(text))
+        {
+            return await FallbackToUnicodeAsync(text, cancellationToken).ConfigureAwait(true);
+        }
+
         if (!InputSender.SendCtrlV())
         {
             return new InjectionOutcome(false, InjectionChannel.Clipboard, "文本已复制到剪贴板，但 Ctrl+V 发送失败，请手动粘贴");
         }
 
         return new InjectionOutcome(true, InjectionChannel.Clipboard, plan.Reason);
+    }
+
+    /// <summary>读回剪贴板并与期望文本比对；读回被锁等异常时保守放行，不做无依据改道。</summary>
+    private static bool IsClipboardIntact(string expected)
+    {
+        try
+        {
+            return ClipboardGuard.IsIntact(expected, Clipboard.GetText());
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>剪贴板被远程同步代理改写后的兜底：绕开剪贴板，直接注入 Unicode 字符。</summary>
+    private async Task<InjectionOutcome> FallbackToUnicodeAsync(string text, CancellationToken cancellationToken)
+    {
+        RestoreTargetForeground();
+        if (NeedsForegroundStabilization(WindowInterop.GetForegroundWindow()))
+        {
+            await Task.Delay(15, cancellationToken).ConfigureAwait(true);
+        }
+
+        ErrorLog.AppendLine($"上屏剪贴板校验失败：内容被其他程序改写，回退 SendInput 目标={CurrentTarget.DisplayName} 长度={text.Length}");
+        if (InputSender.SendUnicodeText(text))
+        {
+            return new InjectionOutcome(true, InjectionChannel.SendInput, InjectionPolicy.ReasonClipboardHijacked);
+        }
+
+        return new InjectionOutcome(false, InjectionChannel.SendInput, "剪贴板内容被远程同步程序改写，SendInput 回退也失败");
     }
 
     private static async Task<bool> TrySetClipboardAsync(string text, CancellationToken cancellationToken)
